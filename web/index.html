@@ -1,0 +1,2088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>photo-backup — Samsung Galaxy Z Fold 8</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-base: #0a0c10;
+      --bg-surface: #141820;
+      --bg-card: #1c222d;
+      --bg-card-hover: #242c3a;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --border: rgba(255, 255, 255, 0.08);
+      --text-primary: #f3f4f6;
+      --text-secondary: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #172033 0%, #090b10 60%);
+      color: var(--text-primary);
+      margin: 0;
+      min-height: 100vh;
+    }
+    /* Fold Frame Simulation */
+    .device-shell {
+      transition: max-width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      background: #0d1016;
+      border: 2px solid rgba(255,255,255,0.12);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.65), inset 0 0 0 1px rgba(255,255,255,0.04);
+    }
+    .device-outer {
+      max-width: 410px;
+      border-radius: 34px;
+    }
+    .device-inner {
+      max-width: 1060px;
+      border-radius: 28px;
+    }
+    .hinge-seam {
+      background: linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(255,255,255,0.07) 50%, rgba(0,0,0,0) 100%);
+      width: 6px;
+      pointer-events: none;
+    }
+    .oneui-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+    }
+    .oneui-pill {
+      border-radius: 9999px;
+    }
+    .photo-tile {
+      position: relative;
+      overflow: hidden;
+      border-radius: 14px;
+      background: #11151d;
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .photo-tile:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+    }
+    .photo-tile.selected {
+      outline: 3px solid #3b82f6;
+      outline-offset: -3px;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.16); border-radius: 999px; }
+    .modal-backdrop {
+      background: rgba(5, 8, 14, 0.78);
+      backdrop-filter: blur(8px);
+    }
+    input[type="range"] {
+      accent-color: #3b82f6;
+    }
+  </style>
+</head>
+<body class="p-3 sm:p-5 flex flex-col items-center">
+
+  <!-- Top Hardware & Simulation Bar -->
+  <header class="w-full max-w-[1060px] mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+        <i data-lucide="hard-drive-download" class="w-5 h-5"></i>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight leading-tight">photo-backup</h1>
+        <p class="text-[11px] text-gray-400">Samsung Galaxy Z Fold 8 • Local Gallery to External USB-C</p>
+      </div>
+    </div>
+
+    <!-- Display Posture Toggle & Device Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="inline-flex bg-[#141820] border border-white/10 p-1 rounded-full text-xs">
+        <button id="btnModeInner" type="button" class="px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 bg-blue-600 text-white">
+          <i data-lucide="tablet" class="w-3.5 h-3.5"></i> Inner Unfolded
+        </button>
+        <button id="btnModeOuter" type="button" class="px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 text-gray-400 hover:text-white">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i> Outer Cover
+        </button>
+      </div>
+
+      <label class="cursor-pointer px-3 py-1.5 rounded-full text-xs font-medium bg-[#1c222d] hover:bg-[#242c3a] border border-white/10 text-gray-200 flex items-center gap-1.5 transition">
+        <i data-lucide="image-plus" class="w-3.5 h-3.5 text-blue-400"></i>
+        <span>Add Real Photos</span>
+        <input id="realPhotoInput" type="file" accept="image/*" multiple class="hidden" />
+      </label>
+
+      <button id="btnSwitchOtherApp" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[#1c222d] hover:bg-[#242c3a] border border-white/10 text-gray-200 flex items-center gap-1.5 transition">
+        <i data-lucide="app-window" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span id="otherAppBtnLabel">Switch to Other App</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Samsung Galaxy Z Fold 8 Interactive Shell -->
+  <main id="deviceShell" class="device-shell device-inner w-full relative overflow-hidden flex flex-col" style="min-height: 760px;">
+
+    <!-- Android Status Bar -->
+    <div class="px-5 py-2.5 flex items-center justify-between text-[11px] text-gray-300 border-b border-white/5 bg-[#0b0e14]">
+      <div class="flex items-center gap-2 font-medium">
+        <span id="statusClock">14:45</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 text-[10px]">
+          Samsung Gallery Only • Google Photos Untouched
+        </span>
+      </div>
+      <div class="flex items-center gap-2.5 text-gray-400">
+        <span id="usbStatusBadge" class="flex items-center gap-1 text-blue-400 font-medium">
+          <i data-lucide="usb" class="w-3.5 h-3.5"></i> 2 USB Drives
+        </span>
+        <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+        <span class="flex items-center gap-1"><i data-lucide="battery-charging" class="w-3.5 h-3.5 text-emerald-400"></i> 88%</span>
+      </div>
+    </div>
+
+    <!-- Background Backup Floating One UI Notification Pill (Req 13) -->
+    <div id="bgBackupBanner" class="hidden mx-4 mt-3 px-4 py-2.5 rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0 animate-pulse">
+          <i data-lucide="arrow-up-circle" class="w-4 h-4 text-white"></i>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 text-xs font-semibold text-white">
+            <span>Background Backup Running</span>
+            <span id="bgBannerPct" class="text-blue-300">0%</span>
+          </div>
+          <p id="bgBannerSub" class="text-[11px] text-blue-200/80 truncate">Copying to External Storage...</p>
+          <div class="w-full h-1.5 bg-white/10 rounded-full mt-1 overflow-hidden">
+            <div id="bgBannerBar" class="h-full bg-blue-400 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+      <button id="btnResumeBackupModal" type="button" class="px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shrink-0">
+        View
+      </button>
+    </div>
+
+    <!-- Simulated "Other App" Overlay (Proves Req 13: Background Copy Works While Using Other Apps) -->
+    <section id="otherAppOverlay" class="hidden flex-1 p-6 flex flex-col items-center justify-center text-center bg-[#11151e]">
+      <div class="max-w-md oneui-card p-6 space-y-4">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
+          <i data-lucide="notebook-pen" class="w-6 h-6"></i>
+        </div>
+        <h2 class="text-lg font-bold">Samsung Notes (Another App)</h2>
+        <p class="text-xs text-gray-400 leading-relaxed">
+          You switched away from <strong class="text-white">photo-backup</strong> to do other work.
+          If a backup is active, the Android Foreground Service keeps copying your photos and preserving library folders in the background—watch the live notification pill above.
+        </p>
+        <textarea class="w-full h-24 rounded-xl bg-[#0c1017] border border-white/10 p-3 text-xs text-gray-200 focus:outline-none focus:border-blue-500" placeholder="Type notes here while photo-backup runs in the background..."></textarea>
+        <button id="btnReturnToApp" type="button" class="w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-sm font-semibold text-white transition">
+          Return to photo-backup
+        </button>
+      </div>
+    </section>
+
+    <!-- Main App Container -->
+    <div id="mainAppContainer" class="flex-1 flex flex-col min-h-0">
+
+      <!-- App Navigation Tabs -->
+      <nav class="px-4 pt-3 pb-2 flex items-center justify-between gap-2 border-b border-white/5">
+        <div class="flex items-center gap-1.5 overflow-x-auto">
+          <button id="tabGallery" type="button" class="nav-tab px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 bg-blue-600 text-white transition">
+            <i data-lucide="images" class="w-3.5 h-3.5"></i>
+            <span>Phone Gallery</span>
+            <span id="badgeGalleryCount" class="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px]">0</span>
+          </button>
+          <button id="tabExternal" type="button" class="nav-tab px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 text-gray-400 hover:text-white hover:bg-white/5 transition">
+            <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
+            <span>External Storage</span>
+            <span id="badgeExternalCount" class="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px]">0</span>
+          </button>
+          <button id="tabLogs" type="button" class="nav-tab px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 text-gray-400 hover:text-white hover:bg-white/5 transition">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+            <span>Integrity &amp; Logs</span>
+          </button>
+        </div>
+
+        <button id="btnOpenSelectPrompt" type="button" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/15 text-blue-300 flex items-center gap-1.5 shrink-0 transition">
+          <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+          <span>Selection Options</span>
+        </button>
+      </nav>
+
+      <!-- TAB 1: SAMSUNG GALLERY INTERNAL STORAGE (Adaptive Dual-Pane on Inner Display) -->
+      <section id="viewGallery" class="flex-1 flex flex-col min-h-0">
+        <!-- Summary & Selection Bar -->
+        <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-[#11151d] border-b border-white/5">
+          <div class="flex items-center gap-3">
+            <div>
+              <div class="text-xs text-gray-400">Samsung Z Fold 8 Internal Storage</div>
+              <div class="text-sm font-bold flex items-center gap-2">
+                <span id="totalPhotoCountText">0 photos detected</span>
+                <span id="selectedCountPill" class="hidden px-2 py-0.5 rounded-full bg-blue-600/25 text-blue-300 text-xs font-semibold">0 selected</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnQuickSelectAll" type="button" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[#1c222d] hover:bg-[#252d3b] border border-white/10 transition">
+              Select All
+            </button>
+            <button id="btnQuickClearSel" type="button" class="hidden px-3 py-1.5 rounded-full text-xs font-medium bg-[#1c222d] hover:bg-[#252d3b] border border-white/10 text-gray-300 transition">
+              Clear
+            </button>
+            <button id="btnTriggerBackup" type="button" class="hidden px-4 py-1.5 rounded-full text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 flex items-center gap-1.5 transition">
+              <i data-lucide="hard-drive-upload" class="w-3.5 h-3.5"></i>
+              <span>Back Up Selected</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dual-Pane Body (Left: Libraries List | Hinge | Right: Photo Grid) -->
+        <div id="galleryBodyGrid" class="flex-1 flex flex-row min-h-0 overflow-hidden">
+          <!-- Left Pane: Libraries -->
+          <aside id="librarySidebar" class="w-64 shrink-0 border-r border-white/5 p-3 overflow-y-auto custom-scroll bg-[#0f131b]">
+            <div class="flex items-center justify-between mb-2 px-1">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Gallery Libraries</span>
+              <span id="libraryModeTag" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300">Pick Folders</span>
+            </div>
+            <div id="libraryListContainer" class="space-y-1.5"></div>
+          </aside>
+
+          <!-- Hinge Divider (Visible in Inner Unfolded Mode) -->
+          <div id="galleryHinge" class="hinge-seam shrink-0"></div>
+
+          <!-- Right Pane: Photos Grid -->
+          <div class="flex-1 p-3.5 overflow-y-auto custom-scroll">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 id="activeLibraryTitle" class="text-sm font-bold">All Internal Photos</h2>
+                <p id="activeLibraryPath" class="text-[11px] text-gray-400">/storage/emulated/0/DCIM &amp; Pictures</p>
+              </div>
+              <div class="text-[11px] text-gray-400" id="selectionHintText">Tap photos to select for backup</div>
+            </div>
+            <div id="photoGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+            <div id="emptyGalleryState" class="hidden py-16 text-center space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center mx-auto text-gray-400">
+                <i data-lucide="image-off" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-semibold text-gray-300">Phone Gallery is empty</p>
+              <p class="text-xs text-gray-500 max-w-xs mx-auto">All backed-up photos were deleted from internal storage. You can view them in External Storage or restore demo photos.</p>
+              <button id="btnRestoreDemoPhotos" type="button" class="px-4 py-2 rounded-full bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 text-xs font-semibold border border-blue-500/30 transition">
+                Reload Sample Gallery Photos
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: EXTERNAL STORAGE NAVIGATOR, EJECT & VIEWER (Req 9, 18, 19, 20) -->
+      <section id="viewExternal" class="hidden flex-1 flex flex-col min-h-0">
+        <div id="externalBodyGrid" class="flex-1 flex flex-row min-h-0 overflow-hidden">
+          <!-- Left Pane: Connected External Drives -->
+          <aside id="driveSidebar" class="w-72 shrink-0 border-r border-white/5 p-3.5 overflow-y-auto custom-scroll bg-[#0f131b] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">External USB-C Storage</span>
+              <button id="btnScanDrives" type="button" class="text-[11px] text-blue-400 hover:text-blue-300 flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i> Scan
+              </button>
+            </div>
+            <div id="externalDriveList" class="space-y-2.5"></div>
+          </aside>
+
+          <div id="externalHinge" class="hinge-seam shrink-0"></div>
+
+          <!-- Right Pane: External Folder Explorer & Smooth Photo Scroller -->
+          <div class="flex-1 p-4 overflow-y-auto custom-scroll flex flex-col">
+            <div id="extExplorerHeader" class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/5">
+              <div>
+                <h2 id="extCurrentDriveName" class="text-sm font-bold">Select an External Drive</h2>
+                <div id="extBreadcrumbs" class="flex flex-wrap items-center gap-1 text-[11px] text-gray-400 mt-0.5"></div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnExtUpFolder" type="button" class="hidden px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-xs text-gray-200 flex items-center gap-1">
+                  <i data-lucide="corner-left-up" class="w-3.5 h-3.5"></i> Up
+                </button>
+                <button id="btnExtEjectActive" type="button" class="hidden px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                  <i data-lucide="unplug" class="w-3.5 h-3.5"></i> Eject Drive
+                </button>
+              </div>
+            </div>
+
+            <div id="extFolderContents" class="space-y-4 flex-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: INTEGRITY, MANIFEST & FAULT-TOLERANCE LOGS (Req 14 & 17) -->
+      <section id="viewLogs" class="hidden flex-1 p-4 overflow-y-auto custom-scroll space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="oneui-card p-4">
+            <div class="text-xs text-gray-400">Verification Engine</div>
+            <div class="text-base font-bold mt-1 text-emerald-400">SHA-256 + Atomic Copy</div>
+            <p class="text-[11px] text-gray-400 mt-1">Writes to <code>.tmp</code> first, verifies byte-size &amp; hash, then atomically renames—zero partial corruption.</p>
+          </div>
+          <div class="oneui-card p-4">
+            <div class="text-xs text-gray-400">Remount Deduplication</div>
+            <div class="text-base font-bold mt-1 text-blue-400" id="logManifestCount">0 Indexed Hashes</div>
+            <p class="text-[11px] text-gray-400 mt-1">Stored in <code>.photo-backup-manifest.json</code> on external storage so remounted drives instantly recognize prior backups.</p>
+          </div>
+          <div class="oneui-card p-4">
+            <div class="text-xs text-gray-400">Google Photos Isolation</div>
+            <div class="text-base font-bold mt-1 text-purple-300">Strict Local MediaStore</div>
+            <p class="text-[11px] text-gray-400 mt-1">Queries only <code>VOLUME_EXTERNAL_PRIMARY</code> local gallery folders; Google Photos app &amp; cloud library are never accessed.</p>
+          </div>
+        </div>
+
+        <div class="oneui-card p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold">Live Operation &amp; Recovery Journal</h3>
+            <button id="btnClearLogs" type="button" class="text-xs text-gray-400 hover:text-white">Clear Log</button>
+          </div>
+          <div id="activityLogList" class="space-y-1.5 font-mono text-[11px] max-h-80 overflow-y-auto custom-scroll"></div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 1: INITIAL SELECTION PROMPT (Req 3, 4, 5, 6)         -->
+    <!-- ========================================================= -->
+    <div id="modalSelectPrompt" class="hidden absolute inset-0 z-30 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-md p-5 space-y-4 shadow-2xl">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center">
+              <i data-lucide="scan-search" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-bold">Samsung Gallery Scan Complete</h2>
+              <p id="promptPhotoSummary" class="text-xs text-blue-300 font-medium">12 photos found in internal storage</p>
+            </div>
+          </div>
+          <button id="btnCloseSelectPrompt" type="button" class="text-gray-400 hover:text-white p-1">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <p class="text-xs text-gray-400 leading-relaxed">
+          Detected local photos in Samsung Z Fold 8 Gallery (Google Photos untouched). How would you like to select photos for backup?
+        </p>
+
+        <div class="space-y-2">
+          <button id="optSelectAll" type="button" class="w-full p-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-left flex items-center justify-between transition">
+            <div class="flex items-center gap-3">
+              <i data-lucide="check-check" class="w-4 h-4 text-white"></i>
+              <div>
+                <div class="text-xs font-bold text-white">Select All Photos</div>
+                <div class="text-[11px] text-blue-100/80">Queue every local gallery photo &amp; preserve album folders</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-white"></i>
+          </button>
+
+          <button id="optSelectPhotos" type="button" class="w-full p-3 rounded-2xl bg-[#222938] hover:bg-[#2a3345] border border-white/10 text-left flex items-center justify-between transition">
+            <div class="flex items-center gap-3">
+              <i data-lucide="grid" class="w-4 h-4 text-blue-400"></i>
+              <div>
+                <div class="text-xs font-bold text-white">Select Photos Manually</div>
+                <div class="text-[11px] text-gray-400">Pick individual photos from the gallery grid</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+          </button>
+
+          <button id="optSelectLibraries" type="button" class="w-full p-3 rounded-2xl bg-[#222938] hover:bg-[#2a3345] border border-white/10 text-left flex items-center justify-between transition">
+            <div class="flex items-center gap-3">
+              <i data-lucide="folder-heart" class="w-4 h-4 text-emerald-400"></i>
+              <div>
+                <div class="text-xs font-bold text-white">Select Libraries (Albums)</div>
+                <div class="text-[11px] text-gray-400">Choose entire Samsung Gallery folders (Camera, Fieldwork, etc.)</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+          </button>
+
+          <button id="optDismiss" type="button" class="w-full py-2.5 rounded-2xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 transition">
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 2: ASK FOR BACK-UP CONFIRMATION (Req 6 & 7)          -->
+    <!-- ========================================================= -->
+    <div id="modalConfirmBackup" class="hidden absolute inset-0 z-30 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-sm p-5 space-y-4 shadow-2xl">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center">
+            <i data-lucide="hard-drive-upload" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold">Ready to Back Up?</h2>
+            <p id="confirmBackupSubtitle" class="text-xs text-gray-400">0 photos selected</p>
+          </div>
+        </div>
+        <p class="text-xs text-gray-300 leading-relaxed">
+          Your Samsung Gallery library structure will remain intact on external storage. Click <strong class="text-white">Back-Up</strong> to choose your destination drive and folder.
+        </p>
+        <div class="flex items-center gap-2 pt-1">
+          <button id="btnCancelConfirmBackup" type="button" class="flex-1 py-2.5 rounded-full bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300">
+            Keep Selecting
+          </button>
+          <button id="btnProceedChooseStorage" type="button" class="flex-1 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">
+            Back-Up
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 3: WHERE TO SAVE — EXTERNAL STORAGE & FOLDER PICKER  -->
+    <!-- (Req 8, 9, 10, 11, 12)                                     -->
+    <!-- ========================================================= -->
+    <div id="modalStoragePicker" class="hidden absolute inset-0 z-30 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-xl max-h-[88%] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold">Where to Save?</h2>
+            <p id="pickerSubtitle" class="text-xs text-gray-400">Detected external storage devices</p>
+          </div>
+          <button id="btnClosePicker" type="button" class="text-gray-400 hover:text-white p-1">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Step A: Choose External Drive -->
+        <div id="pickerStepDrives" class="p-4 overflow-y-auto custom-scroll space-y-2.5"></div>
+
+        <!-- Step B: Browse Folders & Subfolders on Selected Drive -->
+        <div id="pickerStepFolders" class="hidden flex-1 flex flex-col min-h-0">
+          <div class="px-4 py-2.5 bg-[#121620] border-b border-white/5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <button id="btnPickerBackDrives" type="button" class="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-xs text-gray-300 flex items-center gap-1 shrink-0">
+                <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Drives
+              </button>
+              <div id="pickerBreadcrumbs" class="text-xs text-blue-300 font-medium truncate"></div>
+            </div>
+            <button id="btnPickerNewFolder" type="button" class="px-2.5 py-1 rounded-full bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 text-xs font-medium flex items-center gap-1 shrink-0">
+              <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i> New Folder
+            </button>
+          </div>
+
+          <!-- Inline New Folder Input -->
+          <div id="newFolderInlineRow" class="hidden px-4 py-2 bg-[#171d29] border-b border-white/5 flex items-center gap-2">
+            <input id="newFolderNameInput" type="text" placeholder="Enter new subfolder name..." class="flex-1 bg-[#0d1118] border border-white/15 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500" />
+            <button id="btnCreateFolderConfirm" type="button" class="px-3 py-1.5 rounded-xl bg-blue-600 text-xs font-semibold text-white">Create</button>
+            <button id="btnCreateFolderCancel" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/5 text-xs text-gray-300">Cancel</button>
+          </div>
+
+          <div id="pickerFolderList" class="p-4 overflow-y-auto custom-scroll space-y-1.5 flex-1"></div>
+
+          <!-- Bottom OK Bar (Req 12) -->
+          <div class="px-5 py-3.5 border-t border-white/10 bg-[#121620] flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-[10px] uppercase tracking-wider text-gray-400">Selected Destination</div>
+              <div id="pickerSelectedTargetText" class="text-xs font-semibold text-white truncate">Root</div>
+            </div>
+            <button id="btnPickerOkStart" type="button" class="px-5 py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white flex items-center gap-1.5 shrink-0 shadow-lg shadow-blue-600/25">
+              <i data-lucide="check" class="w-4 h-4"></i> OK — Start Backup
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 4: DUPLICATE DETECTION POP-UP ON REMOUNT (Req 17)    -->
+    <!-- ========================================================= -->
+    <div id="modalDuplicateAlert" class="hidden absolute inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-md p-5 space-y-4 shadow-2xl border border-amber-500/30">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+            <i data-lucide="copy-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-amber-200">Photos Already Backed Up</h2>
+            <p id="dupAlertSummary" class="text-xs text-gray-300">Detected via external drive manifest &amp; SHA-256</p>
+          </div>
+        </div>
+        <p id="dupAlertBody" class="text-xs text-gray-300 leading-relaxed"></p>
+        <div class="space-y-2 pt-1">
+          <button id="btnDupBackupOnlyNew" type="button" class="w-full py-2.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white">
+            Back Up Only New Photos
+          </button>
+          <button id="btnDupOverwriteAll" type="button" class="w-full py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-gray-200">
+            Force Re-Backup All Selected
+          </button>
+          <button id="btnDupCancel" type="button" class="w-full py-2 rounded-full text-xs text-gray-400 hover:text-white">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 5: LIVE BACKUP PROGRESS & FAULT RECOVERY (Req 13,14) -->
+    <!-- ========================================================= -->
+    <div id="modalBackupProgress" class="hidden absolute inset-0 z-30 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-md p-5 space-y-4 shadow-2xl">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-2xl bg-blue-600/20 text-blue-400 flex items-center justify-center">
+              <i data-lucide="shield-half" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold">Backing Up Photos</h2>
+              <p id="progDestLabel" class="text-[11px] text-gray-400 truncate max-w-[230px]">USB-C Drive</p>
+            </div>
+          </div>
+          <span id="progPercentText" class="text-base font-bold text-blue-400">0%</span>
+        </div>
+
+        <div class="w-full h-3 bg-white/10 rounded-full overflow-hidden">
+          <div id="progBarFill" class="h-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-all duration-200" style="width: 0%"></div>
+        </div>
+
+        <div class="bg-[#11151e] rounded-2xl p-3 space-y-1.5 text-xs border border-white/5">
+          <div class="flex justify-between">
+            <span class="text-gray-400">Current File:</span>
+            <span id="progCurrentFile" class="font-medium text-white truncate max-w-[200px]">Preparing...</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Preserving Folder:</span>
+            <span id="progCurrentFolder" class="font-mono text-[11px] text-blue-300">-</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-400">Verified (SHA-256):</span>
+            <span id="progCountText" class="font-medium text-emerald-400">0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Fault Tolerance Simulation & Recovery Banner (Req 14) -->
+        <div id="faultRecoveryBox" class="hidden p-3 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-xs space-y-2">
+          <div class="flex items-center gap-2 font-semibold text-amber-300">
+            <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+            <span id="faultTitle">USB Disconnect Detected</span>
+          </div>
+          <p id="faultDesc" class="text-[11px] text-amber-100/80 leading-relaxed"></p>
+          <button id="btnResumeAfterFault" type="button" class="w-full py-2 rounded-full bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs transition">
+            Reconnect &amp; Resume Safely (Zero Data Loss)
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button id="btnSimulateFault" type="button" class="px-3 py-2 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-300 text-[11px] font-semibold transition">
+            Test Error Recovery
+          </button>
+          <button id="btnMinimizeBackground" type="button" class="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition">
+            Run in Background
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 6: DELETE FROM PHONE GALLERY YES/NO (Req 15 & 16)    -->
+    <!-- ========================================================= -->
+    <div id="modalDeletePrompt" class="hidden absolute inset-0 z-40 modal-backdrop flex items-center justify-center p-4">
+      <div class="oneui-card w-full max-w-md p-5 space-y-4 shadow-2xl border border-emerald-500/30">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+            <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-white">Backup Complete &amp; Verified!</h2>
+            <p id="deletePromptSummary" class="text-xs text-emerald-300">0 photos verified via SHA-256</p>
+          </div>
+        </div>
+        <p class="text-xs text-gray-300 leading-relaxed">
+          All selected photos are safely stored on external storage with their original Gallery folder structure intact.
+          Do you want to <strong class="text-white">delete the backed-up photos from your phone Gallery</strong> to free up internal space?
+        </p>
+        <div class="flex items-center gap-2.5 pt-1">
+          <button id="btnDeleteNo" type="button" class="flex-1 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white">
+            No, Keep on Phone
+          </button>
+          <button id="btnDeleteYes" type="button" class="flex-1 py-2.5 rounded-full bg-red-600 hover:bg-red-500 text-xs font-semibold text-white">
+            Yes, Delete from Gallery
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- MODAL 7: SMOOTH EXTERNAL PHOTO VIEWER & EDITOR (Req 19)    -->
+    <!-- ========================================================= -->
+    <div id="modalPhotoEditor" class="hidden absolute inset-0 z-50 bg-[#07090d] flex flex-col">
+      <!-- Top Bar -->
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#0d1118]">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="btnCloseEditor" type="button" class="p-2 rounded-full hover:bg-white/10 text-gray-300">
+            <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          </button>
+          <div class="min-w-0">
+            <div id="editorPhotoName" class="text-xs font-bold truncate">IMG_001.jpg</div>
+            <div id="editorPhotoMeta" class="text-[10px] text-gray-400 truncate">External Drive • 1 / 1</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnResetEdit" type="button" class="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-xs text-gray-300">Reset</button>
+          <button id="btnSaveEdit" type="button" class="px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white flex items-center gap-1.5">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i> Save to USB
+          </button>
+        </div>
+      </div>
+
+      <!-- Canvas Viewer + Prev/Next Scroll Controls -->
+      <div class="flex-1 relative flex items-center justify-center p-4 overflow-hidden bg-black/70">
+        <button id="btnPrevPhoto" type="button" class="absolute left-3 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white backdrop-blur">
+          <i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>
+
+        <canvas id="editorCanvas" class="max-w-full max-h-[380px] rounded-xl shadow-2xl border border-white/10"></canvas>
+
+        <button id="btnNextPhoto" type="button" class="absolute right-3 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white backdrop-blur">
+          <i data-lucide="chevron-right" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Filmstrip Smooth Scroller -->
+      <div id="editorFilmstrip" class="px-4 py-2 bg-[#0b0e14] border-t border-white/5 flex items-center gap-2 overflow-x-auto custom-scroll"></div>
+
+      <!-- Basic Editing Controls -->
+      <div class="px-4 py-3 bg-[#10141d] border-t border-white/10 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="btnEditRotate" type="button" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs flex items-center gap-1.5">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Rotate 90°
+            </button>
+            <button id="btnEditFlip" type="button" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs flex items-center gap-1.5">
+              <i data-lucide="flip-horizontal" class="w-3.5 h-3.5"></i> Flip
+            </button>
+            <button id="btnEditCrop" type="button" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-xs flex items-center gap-1.5">
+              <i data-lucide="crop" class="w-3.5 h-3.5"></i> <span id="cropModeLabel">Crop: Full</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 text-[11px]">
+            <button data-filter="none" type="button" class="filter-chip px-2.5 py-1 rounded-full bg-blue-600 text-white">Original</button>
+            <button data-filter="vivid" type="button" class="filter-chip px-2.5 py-1 rounded-full bg-white/10 text-gray-300">Vivid</button>
+            <button data-filter="warm" type="button" class="filter-chip px-2.5 py-1 rounded-full bg-white/10 text-gray-300">Warm</button>
+            <button data-filter="mono" type="button" class="filter-chip px-2.5 py-1 rounded-full bg-white/10 text-gray-300">B&amp;W</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px]">
+          <label class="flex flex-col gap-1">
+            <div class="flex justify-between text-gray-300"><span>Brightness</span><span id="valBright">100%</span></div>
+            <input id="sliderBright" type="range" min="50" max="150" value="100" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <div class="flex justify-between text-gray-300"><span>Contrast</span><span id="valContrast">100%</span></div>
+            <input id="sliderContrast" type="range" min="50" max="160" value="100" />
+          </label>
+          <label class="flex flex-col gap-1">
+            <div class="flex justify-between text-gray-300"><span>Saturation</span><span id="valSat">100%</span></div>
+            <input id="sliderSat" type="range" min="0" max="180" value="100" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastBox" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#1f2937] border border-white/15 text-xs font-medium text-white shadow-xl flex items-center gap-2 whitespace-nowrap">
+      <i data-lucide="info" class="w-4 h-4 text-blue-400"></i>
+      <span id="toastText">Ready</span>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // PROCEDURAL SAMPLE PHOTO GENERATOR (High-res Canvas images, 100% Offline)
+    // =========================================================================
+    function generateProceduralPhoto(seed, title, palette) {
+      const c = document.createElement('canvas');
+      c.width = 480;
+      c.height = 360;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, c.height);
+      g.addColorStop(0, palette[0]);
+      g.addColorStop(0.55, palette[1]);
+      g.addColorStop(1, palette[2]);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      // Sun / Moon glow
+      const sunX = 90 + ((seed * 73) % 300);
+      const sunY = 70 + ((seed * 31) % 90);
+      const rad = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 85);
+      rad.addColorStop(0, 'rgba(255,248,220,0.92)');
+      rad.addColorStop(0.35, 'rgba(255,215,140,0.35)');
+      rad.addColorStop(1, 'rgba(255,215,140,0)');
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Layered terrain / rock strata ridges
+      for (let layer = 0; layer < 3; layer++) {
+        ctx.beginPath();
+        const baseY = 185 + layer * 48;
+        ctx.moveTo(0, c.height);
+        ctx.lineTo(0, baseY);
+        for (let x = 0; x <= c.width; x += 24) {
+          const wave = Math.sin((x + seed * 40) * 0.015 * (layer + 1)) * (26 - layer * 5)
+                     + Math.cos((x - seed * 19) * 0.03) * 10;
+          ctx.lineTo(x, baseY + wave);
+        }
+        ctx.lineTo(c.width, c.height);
+        ctx.closePath();
+        ctx.fillStyle = layer === 0 ? 'rgba(18,24,38,0.45)' : layer === 1 ? 'rgba(14,19,30,0.68)' : 'rgba(9,12,20,0.88)';
+        ctx.fill();
+      }
+
+      // Subtle camera EXIF stamp
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = '600 13px Inter, sans-serif';
+      ctx.fillText(title, 16, c.height - 18);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.font = '500 11px Inter, sans-serif';
+      ctx.fillText('Galaxy Z Fold 8 • 200MP', c.width - 145, c.height - 18);
+      return c.toDataURL('image/jpeg', 0.88);
+    }
+
+    function pseudoSha256(str) {
+      let h1 = 0xdeadbeef ^ str.length, h2 = 0x41c6ce57 ^ str.length;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')).toUpperCase();
+    }
+
+    function createInitialGalleryPhotos() {
+      const specs = [
+        { id: 'p1', name: 'IMG_20261201_071422.jpg', library: 'DCIM/Camera', sizeMB: 6.4, date: '2026-12-01', title: 'Himalayan Ridge Dawn', pal: ['#1e3a8a','#f97316','#1e1b4b'] },
+        { id: 'p2', name: 'IMG_20261201_093011.jpg', library: 'DCIM/Camera', sizeMB: 5.8, date: '2026-12-01', title: 'River Valley Mist', pal: ['#0f766e','#38bdf8','#0f172a'] },
+        { id: 'p3', name: 'IMG_20261202_164509.jpg', library: 'DCIM/Camera', sizeMB: 7.1, date: '2026-12-02', title: 'Golden Hour Overlook', pal: ['#7c2d12','#f59e0b','#1c1917'] },
+        { id: 'p4', name: 'IMG_20261203_181204.jpg', library: 'DCIM/Camera', sizeMB: 6.2, date: '2026-12-03', title: 'Twilight City Skyline', pal: ['#312e81','#ec4899','#090d16'] },
+        { id: 'p5', name: 'GEO_Basalt_Outcrop_01.jpg', library: 'Pictures/Fieldwork', sizeMB: 8.3, date: '2026-11-28', title: 'Basalt Columnar Joints', pal: ['#334155','#64748b','#0f172a'] },
+        { id: 'p6', name: 'GEO_Sandstone_Strata_02.jpg', library: 'Pictures/Fieldwork', sizeMB: 7.9, date: '2026-11-29', title: 'Sandstone Cross-Bedding', pal: ['#9a3412','#ea580c','#292524'] },
+        { id: 'p7', name: 'GEO_Quartz_Vein_03.jpg', library: 'Pictures/Fieldwork', sizeMB: 6.9, date: '2026-11-30', title: 'Quartz Vein Sample', pal: ['#1e293b','#94a3b8','#020617'] },
+        { id: 'p8', name: 'GEO_Fault_Scarp_04.jpg', library: 'Pictures/Fieldwork', sizeMB: 7.4, date: '2026-12-02', title: 'Alluvial Fault Scarp', pal: ['#3f6212','#a3e635','#1a2e05'] },
+        { id: 'p9', name: 'FAM_Kolkata_Evening.jpg', library: 'Pictures/Family', sizeMB: 4.5, date: '2026-11-25', title: 'Hooghly River Sunset', pal: ['#581c87','#fb7185','#1e1b4b'] },
+        { id: 'p10', name: 'FAM_Garden_Bloom.jpg', library: 'Pictures/Family', sizeMB: 5.1, date: '2026-11-26', title: 'Botanical Courtyard', pal: ['#065f46','#34d399','#022c22'] },
+        { id: 'p11', name: 'SCR_20261204_MapRef.png', library: 'DCIM/Screenshots', sizeMB: 1.9, date: '2026-12-04', title: 'Topo Contour Reference', pal: ['#1e3a8a','#22d3ee','#082f49'] },
+        { id: 'p12', name: 'SCR_20261205_Notes.png', library: 'DCIM/Screenshots', sizeMB: 1.4, date: '2026-12-05', title: 'Lab Measurement Chart', pal: ['#111827','#3b82f6','#030712'] },
+      ];
+      return specs.map((s, idx) => {
+        const dataUrl = generateProceduralPhoto(idx + 1, s.title, s.pal);
+        return {
+          id: s.id,
+          name: s.name,
+          library: s.library,
+          sizeMB: s.sizeMB,
+          date: s.date,
+          hash: pseudoSha256(s.name + '|' + s.sizeMB + '|' + s.library),
+          dataUrl
+        };
+      });
+    }
+
+    function createInitialExternalDrives() {
+      return [
+        {
+          id: 'usb_t9',
+          name: 'Samsung T9 Portable SSD',
+          port: 'USB-C 3.2 Gen 2x2',
+          totalGB: 2000,
+          usedGB: 412,
+          mounted: true,
+          manifest: {}, // hash -> { destPath, fileName, backedUpAt }
+          root: {
+            name: 'Samsung T9 Portable SSD',
+            folders: {
+              'Photo_Backups': {
+                name: 'Photo_Backups',
+                folders: {
+                  'ZFold8_2026': { name: 'ZFold8_2026', folders: {}, files: [] },
+                  'Archive_2025': { name: 'Archive_2025', folders: {}, files: [] }
+                },
+                files: []
+              },
+              'Geology_Data': {
+                name: 'Geology_Data',
+                folders: {
+                  'Field_Photos': { name: 'Field_Photos', folders: {}, files: [] }
+                },
+                files: []
+              }
+            },
+            files: []
+          }
+        },
+        {
+          id: 'usb_sandisk',
+          name: 'SanDisk Extreme Pro USB-C',
+          port: 'USB-C OTG Flash',
+          totalGB: 512,
+          usedGB: 98,
+          mounted: true,
+          manifest: {},
+          root: {
+            name: 'SanDisk Extreme Pro USB-C',
+            folders: {
+              'Quick_Backups': { name: 'Quick_Backups', folders: {}, files: [] }
+            },
+            files: []
+          }
+        }
+      ];
+    }
+
+    // =========================================================================
+    // APPLICATION STATE
+    // =========================================================================
+    const state = {
+      displayMode: 'inner', // 'inner' | 'outer'
+      activeTab: 'gallery', // 'gallery' | 'external' | 'logs'
+      inOtherApp: false,
+      galleryPhotos: createInitialGalleryPhotos(),
+      activeLibraryFilter: 'ALL',
+      selectionMode: 'manual', // 'manual' | 'libraries'
+      selectedPhotoIds: new Set(),
+      selectedLibraries: new Set(),
+      drives: createInitialExternalDrives(),
+
+      // External Explorer state
+      extSelectedDriveId: 'usb_t9',
+      extPath: [], // array of folder names
+
+      // Storage Picker Modal state
+      pickerDriveId: null,
+      pickerPath: [],
+
+      // Backup Job state
+      backupJob: {
+        active: false,
+        minimized: false,
+        pausedForFault: false,
+        driveId: null,
+        destPath: [],
+        queue: [],
+        completedIds: [],
+        currentIndex: 0,
+        timer: null
+      },
+
+      // Editor state
+      editor: {
+        photos: [],
+        index: 0,
+        folderNode: null,
+        rotate: 0,
+        flipH: false,
+        cropMode: 0, // 0: Full, 1: 1:1, 2: 4:3, 3: 16:9
+        brightness: 100,
+        contrast: 100,
+        saturation: 100,
+        filter: 'none',
+        imgObj: null
+      },
+
+      logs: []
+    };
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function addLog(level, msg) {
+      const time = new Date().toTimeString().slice(0, 8);
+      state.logs.unshift({ time, level, msg });
+      if (state.logs.length > 80) state.logs.pop();
+      renderLogs();
+    }
+
+    let toastTimer = null;
+    function showToast(text) {
+      const box = document.getElementById('toastBox');
+      document.getElementById('toastText').textContent = text;
+      box.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function getLibrariesMap() {
+      const map = {};
+      state.galleryPhotos.forEach(p => {
+        if (!map[p.library]) map[p.library] = [];
+        map[p.library].push(p);
+      });
+      return map;
+    }
+
+    function getFolderNode(drive, pathArr) {
+      let node = drive.root;
+      for (const seg of pathArr) {
+        if (!node.folders[seg]) return node;
+        node = node.folders[seg];
+      }
+      return node;
+    }
+
+    function ensureSubfolderPath(rootNode, relPathStr) {
+      const segments = relPathStr.split('/').filter(Boolean);
+      let cur = rootNode;
+      for (const seg of segments) {
+        if (!cur.folders[seg]) {
+          cur.folders[seg] = { name: seg, folders: {}, files: [] };
+        }
+        cur = cur.folders[seg];
+      }
+      return cur;
+    }
+
+    function countDriveFiles(node) {
+      let count = node.files.length;
+      Object.values(node.folders).forEach(sub => { count += countDriveFiles(sub); });
+      return count;
+    }
+
+    function getTotalExternalFiles() {
+      return state.drives.reduce((acc, d) => acc + (d.mounted ? countDriveFiles(d.root) : 0), 0);
+    }
+
+    // =========================================================================
+    // RENDER FUNCTIONS
+    // =========================================================================
+    function renderAll() {
+      renderTopBadges();
+      renderDisplayMode();
+      renderGallery();
+      renderExternalTab();
+      renderLogs();
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function renderTopBadges() {
+      const mountedCount = state.drives.filter(d => d.mounted).length;
+      document.getElementById('usbStatusBadge').innerHTML =
+        `<i data-lucide="usb" class="w-3.5 h-3.5"></i> ${mountedCount} USB ${mountedCount === 1 ? 'Drive' : 'Drives'}`;
+      document.getElementById('badgeGalleryCount').textContent = state.galleryPhotos.length;
+      document.getElementById('badgeExternalCount').textContent = getTotalExternalFiles();
+    }
+
+    function renderDisplayMode() {
+      const shell = document.getElementById('deviceShell');
+      const isInner = state.displayMode === 'inner';
+      shell.classList.toggle('device-inner', isInner);
+      shell.classList.toggle('device-outer', !isInner);
+
+      document.getElementById('btnModeInner').className = isInner
+        ? 'px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 bg-blue-600 text-white'
+        : 'px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 text-gray-400 hover:text-white';
+      document.getElementById('btnModeOuter').className = !isInner
+        ? 'px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 bg-blue-600 text-white'
+        : 'px-3 py-1.5 rounded-full font-medium transition flex items-center gap-1.5 text-gray-400 hover:text-white';
+
+      // Adaptive layout: Inner Unfolded = Dual-Pane | Outer Cover = Stacked Single-Pane
+      const galBody = document.getElementById('galleryBodyGrid');
+      const libSide = document.getElementById('librarySidebar');
+      const galHinge = document.getElementById('galleryHinge');
+      const photoGrid = document.getElementById('photoGrid');
+
+      const extBody = document.getElementById('externalBodyGrid');
+      const drvSide = document.getElementById('driveSidebar');
+      const extHinge = document.getElementById('externalHinge');
+
+      if (isInner) {
+        galBody.className = 'flex-1 flex flex-row min-h-0 overflow-hidden';
+        libSide.className = 'w-64 shrink-0 border-r border-white/5 p-3 overflow-y-auto custom-scroll bg-[#0f131b]';
+        galHinge.classList.remove('hidden');
+        photoGrid.className = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3';
+
+        extBody.className = 'flex-1 flex flex-row min-h-0 overflow-hidden';
+        drvSide.className = 'w-72 shrink-0 border-r border-white/5 p-3.5 overflow-y-auto custom-scroll bg-[#0f131b] space-y-3';
+        extHinge.classList.remove('hidden');
+      } else {
+        galBody.className = 'flex-1 flex flex-col min-h-0 overflow-y-auto custom-scroll';
+        libSide.className = 'w-full shrink-0 border-b border-white/5 p-3 bg-[#0f131b]';
+        galHinge.classList.add('hidden');
+        photoGrid.className = 'grid grid-cols-2 gap-2.5';
+
+        extBody.className = 'flex-1 flex flex-col min-h-0 overflow-y-auto custom-scroll';
+        drvSide.className = 'w-full shrink-0 border-b border-white/5 p-3 bg-[#0f131b] space-y-2.5';
+        extHinge.classList.add('hidden');
+      }
+    }
+
+    function renderGallery() {
+      const libs = getLibrariesMap();
+      const total = state.galleryPhotos.length;
+      const selCount = state.selectedPhotoIds.size;
+
+      document.getElementById('totalPhotoCountText').textContent = `${total} photo${total === 1 ? '' : 's'} detected`;
+
+      const selPill = document.getElementById('selectedCountPill');
+      const btnClear = document.getElementById('btnQuickClearSel');
+      const btnBackup = document.getElementById('btnTriggerBackup');
+      if (selCount > 0) {
+        selPill.textContent = `${selCount} selected`;
+        selPill.classList.remove('hidden');
+        btnClear.classList.remove('hidden');
+        btnBackup.classList.remove('hidden');
+      } else {
+        selPill.classList.add('hidden');
+        btnClear.classList.add('hidden');
+        btnBackup.classList.add('hidden');
+      }
+
+      document.getElementById('libraryModeTag').classList.toggle('hidden', state.selectionMode !== 'libraries');
+
+      // Render libraries list
+      const libContainer = document.getElementById('libraryListContainer');
+      libContainer.innerHTML = '';
+
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = `w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between transition ${
+        state.activeLibraryFilter === 'ALL' ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30 font-semibold' : 'hover:bg-white/5 text-gray-300'
+      }`;
+      allBtn.innerHTML = `<span class="flex items-center gap-2"><i data-lucide="layers" class="w-3.5 h-3.5"></i> All Photos</span><span class="text-[11px] opacity-80">${total}</span>`;
+      allBtn.addEventListener('click', () => { state.activeLibraryFilter = 'ALL'; renderGallery(); });
+      libContainer.appendChild(allBtn);
+
+      Object.keys(libs).forEach(libName => {
+        const photosInLib = libs[libName];
+        const allInLibSelected = photosInLib.length > 0 && photosInLib.every(p => state.selectedPhotoIds.has(p.id));
+        const row = document.createElement('div');
+        row.className = `w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+          state.activeLibraryFilter === libName ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30 font-semibold' : 'hover:bg-white/5 text-gray-300'
+        }`;
+
+        const left = document.createElement('div');
+        left.className = 'flex items-center gap-2 min-w-0 flex-1';
+        left.innerHTML = `<i data-lucide="folder" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i><span class="truncate">${libName}</span>`;
+        left.addEventListener('click', () => {
+          state.activeLibraryFilter = libName;
+          renderGallery();
+        });
+
+        const right = document.createElement('div');
+        right.className = 'flex items-center gap-2 shrink-0';
+        const cnt = document.createElement('span');
+        cnt.className = 'text-[11px] opacity-75';
+        cnt.textContent = photosInLib.length;
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = allInLibSelected;
+        chk.className = 'w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer';
+        chk.title = `Select entire ${libName} library`;
+        chk.addEventListener('change', (e) => {
+          e.stopPropagation();
+          if (chk.checked) {
+            photosInLib.forEach(p => state.selectedPhotoIds.add(p.id));
+            state.selectedLibraries.add(libName);
+          } else {
+            photosInLib.forEach(p => state.selectedPhotoIds.delete(p.id));
+            state.selectedLibraries.delete(libName);
+          }
+          renderGallery();
+        });
+
+        right.appendChild(cnt);
+        right.appendChild(chk);
+        row.appendChild(left);
+        row.appendChild(right);
+        libContainer.appendChild(row);
+      });
+
+      // Render photos grid
+      const visiblePhotos = state.activeLibraryFilter === 'ALL'
+        ? state.galleryPhotos
+        : state.galleryPhotos.filter(p => p.library === state.activeLibraryFilter);
+
+      document.getElementById('activeLibraryTitle').textContent =
+        state.activeLibraryFilter === 'ALL' ? 'All Internal Photos' : state.activeLibraryFilter;
+      document.getElementById('activeLibraryPath').textContent =
+        state.activeLibraryFilter === 'ALL'
+          ? '/storage/emulated/0/DCIM & Pictures'
+          : `/storage/emulated/0/${state.activeLibraryFilter}`;
+
+      const grid = document.getElementById('photoGrid');
+      const emptyBox = document.getElementById('emptyGalleryState');
+      grid.innerHTML = '';
+
+      if (visiblePhotos.length === 0) {
+        emptyBox.classList.remove('hidden');
+      } else {
+        emptyBox.classList.add('hidden');
+        visiblePhotos.forEach(photo => {
+          const isSel = state.selectedPhotoIds.has(photo.id);
+          const card = document.createElement('div');
+          card.className = `photo-tile ${isSel ? 'selected' : ''}`;
+          card.innerHTML = `
+            <img src="${photo.dataUrl}" alt="${photo.name}" class="w-full h-32 object-cover block" />
+            <div class="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center border ${
+              isSel ? 'bg-blue-600 border-blue-400 text-white' : 'bg-black/50 border-white/40 text-transparent'
+            }">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            </div>
+            <div class="p-2 bg-[#141923]">
+              <div class="text-[11px] font-semibold text-gray-100 truncate">${photo.name}</div>
+              <div class="text-[10px] text-gray-400 flex justify-between mt-0.5">
+                <span class="truncate">${photo.library}</span>
+                <span>${photo.sizeMB.toFixed(1)} MB</span>
+              </div>
+            </div>
+          `;
+          card.addEventListener('click', () => {
+            if (state.selectedPhotoIds.has(photo.id)) state.selectedPhotoIds.delete(photo.id);
+            else state.selectedPhotoIds.add(photo.id);
+            renderGallery();
+          });
+          grid.appendChild(card);
+        });
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function renderExternalTab() {
+      const list = document.getElementById('externalDriveList');
+      list.innerHTML = '';
+
+      state.drives.forEach(d => {
+        const isSelected = state.extSelectedDriveId === d.id;
+        const pct = Math.min(100, Math.round((d.usedGB / d.totalGB) * 100));
+        const backedCount = countDriveFiles(d.root);
+        const card = document.createElement('div');
+        card.className = `p-3 rounded-2xl border transition ${
+          isSelected && d.mounted
+            ? 'bg-blue-600/15 border-blue-500/40'
+            : 'bg-[#171c26] border-white/10'
+        }`;
+
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-xl ${d.mounted ? 'bg-blue-600/20 text-blue-400' : 'bg-white/5 text-gray-500'} flex items-center justify-center shrink-0">
+                <i data-lucide="hard-drive" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold truncate ${d.mounted ? 'text-white' : 'text-gray-400'}">${d.name}</div>
+                <div class="text-[10px] text-gray-400">${d.port} • ${d.mounted ? `${backedCount} backed up` : 'Ejected'}</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${d.mounted ? 'bg-emerald-500/15 text-emerald-300' : 'bg-gray-700 text-gray-300'}">
+              ${d.mounted ? 'Mounted' : 'Ejected'}
+            </span>
+          </div>
+          <div class="mt-2.5">
+            <div class="flex justify-between text-[10px] text-gray-400 mb-1">
+              <span>${d.usedGB.toFixed(1)} GB used</span>
+              <span>${(d.totalGB - d.usedGB).toFixed(1)} GB free</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div class="h-full ${d.mounted ? 'bg-blue-500' : 'bg-gray-600'}" style="width:${pct}%"></div>
+            </div>
+          </div>
+          <div class="mt-2.5 flex items-center gap-2">
+            ${d.mounted ? `
+              <button data-act="open" class="flex-1 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white">Browse</button>
+              <button data-act="eject" class="px-3 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-[11px] font-semibold text-amber-300">Eject</button>
+            ` : `
+              <button data-act="mount" class="w-full py-1.5 rounded-full bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Remount USB-C Drive</button>
+            `}
+          </div>
+        `;
+
+        card.querySelectorAll('button').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const act = btn.getAttribute('data-act');
+            if (act === 'open') {
+              state.extSelectedDriveId = d.id;
+              state.extPath = [];
+              renderExternalTab();
+            } else if (act === 'eject') {
+              ejectDrive(d.id);
+            } else if (act === 'mount') {
+              remountDrive(d.id);
+            }
+          });
+        });
+        list.appendChild(card);
+      });
+
+      // Render Right Pane Explorer
+      const drive = state.drives.find(d => d.id === state.extSelectedDriveId && d.mounted);
+      const contents = document.getElementById('extFolderContents');
+      const bc = document.getElementById('extBreadcrumbs');
+      const btnUp = document.getElementById('btnExtUpFolder');
+      const btnEject = document.getElementById('btnExtEjectActive');
+      contents.innerHTML = '';
+
+      if (!drive) {
+        document.getElementById('extCurrentDriveName').textContent = 'No Mounted Drive Selected';
+        bc.innerHTML = '<span>Mount or select an external USB-C drive on the left to inspect backed-up photos.</span>';
+        btnUp.classList.add('hidden');
+        btnEject.classList.add('hidden');
+        if (window.lucide) window.lucide.createIcons();
+        return;
+      }
+
+      document.getElementById('extCurrentDriveName').textContent = drive.name;
+      btnEject.classList.remove('hidden');
+      btnUp.classList.toggle('hidden', state.extPath.length === 0);
+
+      // Breadcrumbs
+      bc.innerHTML = '';
+      const rootCrumb = document.createElement('button');
+      rootCrumb.type = 'button';
+      rootCrumb.className = 'hover:text-white font-medium text-blue-300';
+      rootCrumb.textContent = 'Root';
+      rootCrumb.addEventListener('click', () => { state.extPath = []; renderExternalTab(); });
+      bc.appendChild(rootCrumb);
+
+      state.extPath.forEach((seg, idx) => {
+        const sep = document.createElement('span');
+        sep.textContent = '/';
+        bc.appendChild(sep);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hover:text-white text-blue-300';
+        b.textContent = seg;
+        b.addEventListener('click', () => { state.extPath = state.extPath.slice(0, idx + 1); renderExternalTab(); });
+        bc.appendChild(b);
+      });
+
+      const node = getFolderNode(drive, state.extPath);
+      const subfolders = Object.values(node.folders);
+      const files = node.files;
+
+      // Subfolders list
+      if (subfolders.length > 0) {
+        const fWrap = document.createElement('div');
+        fWrap.innerHTML = `<div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Folders (${subfolders.length})</div>`;
+        const fGrid = document.createElement('div');
+        fGrid.className = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5';
+        subfolders.forEach(sf => {
+          const itemCount = countDriveFiles(sf);
+          const fBtn = document.createElement('button');
+          fBtn.type = 'button';
+          fBtn.className = 'p-3 rounded-2xl bg-[#181e29] hover:bg-[#222a3a] border border-white/10 flex items-center gap-3 text-left transition';
+          fBtn.innerHTML = `
+            <i data-lucide="folder" class="w-5 h-5 text-amber-400 shrink-0"></i>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${sf.name}</div>
+              <div class="text-[10px] text-gray-400">${Object.keys(sf.folders).length} folders • ${itemCount} photos</div>
+            </div>
+          `;
+          fBtn.addEventListener('click', () => {
+            state.extPath.push(sf.name);
+            renderExternalTab();
+          });
+          fGrid.appendChild(fBtn);
+        });
+        fWrap.appendChild(fGrid);
+        contents.appendChild(fWrap);
+      }
+
+      // Photos in this external folder (Tap to open Smooth Viewer & Editor - Req 19)
+      if (files.length > 0) {
+        const pWrap = document.createElement('div');
+        pWrap.innerHTML = `<div class="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Backed-Up Photos (${files.length}) — Tap any photo to scroll &amp; edit</div>`;
+        const pGrid = document.createElement('div');
+        pGrid.className = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3';
+        files.forEach((f, idx) => {
+          const card = document.createElement('div');
+          card.className = 'photo-tile';
+          card.innerHTML = `
+            <img src="${f.dataUrl}" alt="${f.name}" class="w-full h-32 object-cover block" />
+            <div class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-600/85 text-[9px] font-bold text-white">Verified</div>
+            <div class="p-2 bg-[#141923]">
+              <div class="text-[11px] font-semibold text-white truncate">${f.name}</div>
+              <div class="text-[10px] text-gray-400">${f.sizeMB.toFixed(1)} MB • ${f.edited ? 'Edited' : 'Original'}</div>
+            </div>
+          `;
+          card.addEventListener('click', () => openPhotoEditor(files, idx, node));
+          pGrid.appendChild(card);
+        });
+        pWrap.appendChild(pGrid);
+        contents.appendChild(pWrap);
+      }
+
+      if (subfolders.length === 0 && files.length === 0) {
+        contents.innerHTML = `
+          <div class="py-14 text-center space-y-2">
+            <i data-lucide="folder-open" class="w-8 h-8 text-gray-500 mx-auto"></i>
+            <p class="text-xs text-gray-400">This folder is empty. Back up photos from Phone Gallery to populate it.</p>
+          </div>
+        `;
+      }
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function renderLogs() {
+      const totalHashes = state.drives.reduce((acc, d) => acc + Object.keys(d.manifest).length, 0);
+      document.getElementById('logManifestCount').textContent = `${totalHashes} Indexed Hash${totalHashes === 1 ? '' : 'es'}`;
+      const el = document.getElementById('activityLogList');
+      el.innerHTML = '';
+      if (state.logs.length === 0) {
+        el.innerHTML = '<div class="text-gray-500">No events yet.</div>';
+        return;
+      }
+      state.logs.forEach(item => {
+        const color = item.level === 'WARN' ? 'text-amber-300' : item.level === 'OK' ? 'text-emerald-300' : 'text-gray-300';
+        const row = document.createElement('div');
+        row.className = 'px-2.5 py-1.5 rounded-lg bg-[#0e121a] border border-white/5 flex gap-2';
+        row.innerHTML = `<span class="text-gray-500 shrink-0">[${item.time}]</span><span class="${color}">${item.msg}</span>`;
+        el.appendChild(row);
+      });
+    }
+
+    // =========================================================================
+    // STORAGE PICKER MODAL (Req 8, 9, 10, 11, 12)
+    // =========================================================================
+    function openStoragePicker() {
+      const mounted = state.drives.filter(d => d.mounted);
+      state.pickerDriveId = null;
+      state.pickerPath = [];
+      document.getElementById('pickerStepDrives').classList.remove('hidden');
+      document.getElementById('pickerStepFolders').classList.add('hidden');
+      document.getElementById('pickerSubtitle').textContent = `${mounted.length} available external storage device${mounted.length === 1 ? '' : 's'} detected`;
+
+      const list = document.getElementById('pickerStepDrives');
+      list.innerHTML = '';
+      if (mounted.length === 0) {
+        list.innerHTML = `
+          <div class="p-6 text-center space-y-3">
+            <i data-lucide="usb" class="w-8 h-8 text-amber-400 mx-auto"></i>
+            <p class="text-xs text-gray-300">No external storage is currently mounted.</p>
+            <button id="btnQuickRemountFromPicker" type="button" class="px-4 py-2 rounded-full bg-blue-600 text-xs font-semibold text-white">Remount Samsung T9 SSD</button>
+          </div>
+        `;
+        list.querySelector('#btnQuickRemountFromPicker').addEventListener('click', () => {
+          remountDrive('usb_t9');
+          openStoragePicker();
+        });
+      } else {
+        mounted.forEach(d => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full p-3.5 rounded-2xl bg-[#181e29] hover:bg-[#232b3b] border border-white/10 flex items-center justify-between text-left transition';
+          btn.innerHTML = `
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center">
+                <i data-lucide="hard-drive" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <div class="text-xs font-bold text-white">${d.name}</div>
+                <div class="text-[11px] text-gray-400">${d.port} • ${(d.totalGB - d.usedGB).toFixed(1)} GB Free</div>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+          `;
+          btn.addEventListener('click', () => {
+            state.pickerDriveId = d.id;
+            state.pickerPath = [];
+            renderPickerFolders();
+          });
+          list.appendChild(btn);
+        });
+      }
+
+      document.getElementById('modalStoragePicker').classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function renderPickerFolders() {
+      const drive = state.drives.find(d => d.id === state.pickerDriveId);
+      if (!drive) return;
+
+      document.getElementById('pickerStepDrives').classList.add('hidden');
+      document.getElementById('pickerStepFolders').classList.remove('hidden');
+      document.getElementById('pickerSubtitle').textContent = `Select folder or subfolder on ${drive.name}`;
+
+      const pathStr = state.pickerPath.length ? `${drive.name}/${state.pickerPath.join('/')}` : `${drive.name}/`;
+      document.getElementById('pickerBreadcrumbs').textContent = pathStr;
+      document.getElementById('pickerSelectedTargetText').textContent = pathStr;
+
+      const node = getFolderNode(drive, state.pickerPath);
+      const list = document.getElementById('pickerFolderList');
+      list.innerHTML = '';
+
+      if (state.pickerPath.length > 0) {
+        const up = document.createElement('button');
+        up.type = 'button';
+        up.className = 'w-full px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-gray-300 flex items-center gap-2';
+        up.innerHTML = `<i data-lucide="corner-left-up" class="w-3.5 h-3.5"></i> .. (Parent Folder)`;
+        up.addEventListener('click', () => { state.pickerPath.pop(); renderPickerFolders(); });
+        list.appendChild(up);
+      }
+
+      const subfolders = Object.values(node.folders);
+      subfolders.forEach(sf => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'w-full px-3 py-2.5 rounded-xl bg-[#181e29] hover:bg-[#232b3b] border border-white/5 flex items-center justify-between text-left transition';
+        btn.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <i data-lucide="folder" class="w-4 h-4 text-amber-400"></i>
+            <div>
+              <div class="text-xs font-semibold text-white">${sf.name}</div>
+              <div class="text-[10px] text-gray-400">${Object.keys(sf.folders).length} subfolder(s) • ${sf.files.length} file(s)</div>
+            </div>
+          </div>
+          <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+        `;
+        btn.addEventListener('click', () => {
+          state.pickerPath.push(sf.name);
+          renderPickerFolders();
+        });
+        list.appendChild(btn);
+      });
+
+      node.files.forEach(f => {
+        const row = document.createElement('div');
+        row.className = 'px-3 py-2 rounded-xl bg-white/[0.02] text-xs text-gray-400 flex items-center gap-2.5';
+        row.innerHTML = `<i data-lucide="image" class="w-3.5 h-3.5 text-blue-400"></i><span class="truncate">${f.name}</span>`;
+        list.appendChild(row);
+      });
+
+      if (subfolders.length === 0 && node.files.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'py-8 text-center text-xs text-gray-400';
+        empty.textContent = 'No subfolders here yet. Tap OK to back up directly into this folder, or create a new subfolder.';
+        list.appendChild(empty);
+      }
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    // =========================================================================
+    // BACKUP ENGINE WITH DUPLICATE CHECK & FAULT RECOVERY (Req 13, 14, 15, 17)
+    // =========================================================================
+    function checkDuplicatesAndStartBackup() {
+      const drive = state.drives.find(d => d.id === state.pickerDriveId);
+      if (!drive) return;
+      const selectedPhotos = state.galleryPhotos.filter(p => state.selectedPhotoIds.has(p.id));
+      if (selectedPhotos.length === 0) {
+        showToast('Please select at least one photo first.');
+        return;
+      }
+
+      // Check manifest on external drive (Req 17: works even after eject & remount!)
+      const alreadyBacked = selectedPhotos.filter(p => Boolean(drive.manifest[p.hash]));
+      const newPhotos = selectedPhotos.filter(p => !drive.manifest[p.hash]);
+
+      document.getElementById('modalStoragePicker').classList.add('hidden');
+
+      if (alreadyBacked.length > 0) {
+        addLog('WARN', `Manifest scan on ${drive.name}: ${alreadyBacked.length} of ${selectedPhotos.length} selected photo(s) already backed up.`);
+        document.getElementById('dupAlertSummary').textContent =
+          `${alreadyBacked.length} already backed up • ${newPhotos.length} new`;
+        document.getElementById('dupAlertBody').innerHTML =
+          `<strong>${drive.name}</strong> already contains verified copies of <strong>${alreadyBacked.length}</strong> selected photo(s) (matched via <code>.photo-backup-manifest.json</code> SHA-256 checksum).`;
+
+        const btnNew = document.getElementById('btnDupBackupOnlyNew');
+        btnNew.disabled = newPhotos.length === 0;
+        btnNew.classList.toggle('opacity-40', newPhotos.length === 0);
+        btnNew.textContent = newPhotos.length > 0
+          ? `Skip Duplicates & Back Up ${newPhotos.length} New Photo(s)`
+          : 'All Selected Photos Already Backed Up';
+
+        document.getElementById('modalDuplicateAlert').classList.remove('hidden');
+
+        btnNew.onclick = () => {
+          document.getElementById('modalDuplicateAlert').classList.add('hidden');
+          if (newPhotos.length > 0) startBackupExecution(drive.id, [...state.pickerPath], newPhotos);
+        };
+        document.getElementById('btnDupOverwriteAll').onclick = () => {
+          document.getElementById('modalDuplicateAlert').classList.add('hidden');
+          startBackupExecution(drive.id, [...state.pickerPath], selectedPhotos);
+        };
+        document.getElementById('btnDupCancel').onclick = () => {
+          document.getElementById('modalDuplicateAlert').classList.add('hidden');
+        };
+        return;
+      }
+
+      startBackupExecution(drive.id, [...state.pickerPath], selectedPhotos);
+    }
+
+    function startBackupExecution(driveId, destPath, photosQueue) {
+      const drive = state.drives.find(d => d.id === driveId);
+      if (!drive) return;
+
+      const job = state.backupJob;
+      clearInterval(job.timer);
+      job.active = true;
+      job.minimized = false;
+      job.pausedForFault = false;
+      job.driveId = driveId;
+      job.destPath = destPath;
+      job.queue = photosQueue;
+      job.completedIds = [];
+      job.currentIndex = 0;
+
+      document.getElementById('faultRecoveryBox').classList.add('hidden');
+      document.getElementById('progDestLabel').textContent =
+        `${drive.name}/${destPath.join('/')}`;
+      document.getElementById('modalBackupProgress').classList.remove('hidden');
+      document.getElementById('bgBackupBanner').classList.add('hidden');
+
+      addLog('INFO', `Started foreground backup of ${photosQueue.length} photo(s) to ${drive.name}/${destPath.join('/')}`);
+      runBackupTickLoop();
+    }
+
+    function runBackupTickLoop() {
+      const job = state.backupJob;
+      clearInterval(job.timer);
+
+      job.timer = setInterval(() => {
+        if (!job.active || job.pausedForFault) return;
+
+        const drive = state.drives.find(d => d.id === job.driveId);
+        if (!drive || !drive.mounted) {
+          triggerBackupFault('External drive disconnected unexpectedly.');
+          return;
+        }
+
+        if (job.currentIndex >= job.queue.length) {
+          finishBackupJob();
+          return;
+        }
+
+        const photo = job.queue[job.currentIndex];
+        const destBaseNode = getFolderNode(drive, job.destPath);
+        // Preserve Gallery Library folder structure intact! (Req 13)
+        const targetLibraryNode = ensureSubfolderPath(destBaseNode, photo.library);
+
+        // Atomic write: replace if same name exists, else push
+        const existingIdx = targetLibraryNode.files.findIndex(f => f.name === photo.name);
+        const copiedRecord = {
+          id: photo.id + '_ext_' + Date.now(),
+          name: photo.name,
+          library: photo.library,
+          sizeMB: photo.sizeMB,
+          hash: photo.hash,
+          dataUrl: photo.dataUrl,
+          edited: false,
+          backedUpAt: new Date().toISOString()
+        };
+        if (existingIdx >= 0) targetLibraryNode.files[existingIdx] = copiedRecord;
+        else {
+          targetLibraryNode.files.push(copiedRecord);
+          drive.usedGB += photo.sizeMB / 1024;
+        }
+
+        // Write to external drive's persistent manifest (Req 17)
+        drive.manifest[photo.hash] = {
+          fileName: photo.name,
+          destFolder: [...job.destPath, photo.library].join('/'),
+          verified: true,
+          backedUpAt: copiedRecord.backedUpAt
+        };
+
+        job.completedIds.push(photo.id);
+        job.currentIndex++;
+
+        const pct = Math.round((job.currentIndex / job.queue.length) * 100);
+        document.getElementById('progPercentText').textContent = `${pct}%`;
+        document.getElementById('progBarFill').style.width = `${pct}%`;
+        document.getElementById('progCurrentFile').textContent = photo.name;
+        document.getElementById('progCurrentFolder').textContent = photo.library;
+        document.getElementById('progCountText').textContent = `${job.currentIndex} / ${job.queue.length}`;
+
+        // Sync Background Banner
+        document.getElementById('bgBannerPct').textContent = `${pct}%`;
+        document.getElementById('bgBannerBar').style.width = `${pct}%`;
+        document.getElementById('bgBannerSub').textContent = `Verified ${photo.name} (${job.currentIndex}/${job.queue.length})`;
+
+        addLog('OK', `Atomic copy + SHA-256 verified: ${photo.library}/${photo.name} [${photo.hash.slice(0,8)}]`);
+        renderTopBadges();
+      }, 420);
+    }
+
+    function triggerBackupFault(reason) {
+      const job = state.backupJob;
+      job.pausedForFault = true;
+      document.getElementById('faultTitle').textContent = 'Transfer Paused — Zero Data Loss';
+      document.getElementById('faultDesc').textContent =
+        `${reason} Any incomplete .tmp chunk was safely discarded. ${job.currentIndex} verified photo(s) are intact; resume will continue from photo #${job.currentIndex + 1}.`;
+      document.getElementById('faultRecoveryBox').classList.remove('hidden');
+      document.getElementById('modalBackupProgress').classList.remove('hidden');
+      document.getElementById('bgBackupBanner').classList.add('hidden');
+      addLog('WARN', `Fault intercepted: ${reason} Atomic rollback prevented corruption.`);
+    }
+
+    function finishBackupJob() {
+      const job = state.backupJob;
+      clearInterval(job.timer);
+      job.active = false;
+      job.minimized = false;
+
+      document.getElementById('modalBackupProgress').classList.add('hidden');
+      document.getElementById('bgBackupBanner').classList.add('hidden');
+
+      addLog('OK', `Backup finished! ${job.completedIds.length} photo(s) verified and manifest updated.`);
+      renderAll();
+
+      // Ask to delete photos from phone gallery Yes/No (Req 15)
+      document.getElementById('deletePromptSummary').textContent =
+        `${job.completedIds.length} photo${job.completedIds.length === 1 ? '' : 's'} verified via SHA-256 on external storage`;
+      document.getElementById('modalDeletePrompt').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // EJECT & REMOUNT EXTERNAL STORAGE (Req 17 & 20)
+    // =========================================================================
+    function ejectDrive(driveId) {
+      const drive = state.drives.find(d => d.id === driveId);
+      if (!drive) return;
+      if (state.backupJob.active && state.backupJob.driveId === driveId) {
+        showToast('Cannot eject while backup is actively writing to this drive.');
+        return;
+      }
+      drive.mounted = false;
+      if (state.extSelectedDriveId === driveId) state.extPath = [];
+      addLog('OK', `Flushed I/O buffers & safely ejected ${drive.name} from photo-backup.`);
+      showToast(`${drive.name} safely ejected. You may unplug USB-C.`);
+      renderAll();
+    }
+
+    function remountDrive(driveId) {
+      const drive = state.drives.find(d => d.id === driveId);
+      if (!drive) return;
+      drive.mounted = true;
+      state.extSelectedDriveId = driveId;
+      state.extPath = [];
+      const indexed = Object.keys(drive.manifest).length;
+      addLog('INFO', `Remounted ${drive.name} • Loaded .photo-backup-manifest.json (${indexed} verified hashes).`);
+      showToast(`${drive.name} mounted (${indexed} backed-up photos indexed).`);
+      renderAll();
+    }
+
+    // =========================================================================
+    // SMOOTH EXTERNAL PHOTO VIEWER & BASIC EDITOR (Req 19)
+    // =========================================================================
+    const CROP_LABELS = ['Crop: Full', 'Crop: 1:1', 'Crop: 4:3', 'Crop: 16:9'];
+
+    function openPhotoEditor(files, index, folderNode) {
+      state.editor.photos = files;
+      state.editor.index = index;
+      state.editor.folderNode = folderNode;
+      loadEditorPhoto();
+      document.getElementById('modalPhotoEditor').classList.remove('hidden');
+    }
+
+    function resetEditorControls() {
+      state.editor.rotate = 0;
+      state.editor.flipH = false;
+      state.editor.cropMode = 0;
+      state.editor.brightness = 100;
+      state.editor.contrast = 100;
+      state.editor.saturation = 100;
+      state.editor.filter = 'none';
+
+      document.getElementById('sliderBright').value = 100;
+      document.getElementById('sliderContrast').value = 100;
+      document.getElementById('sliderSat').value = 100;
+      document.getElementById('valBright').textContent = '100%';
+      document.getElementById('valContrast').textContent = '100%';
+      document.getElementById('valSat').textContent = '100%';
+      document.getElementById('cropModeLabel').textContent = CROP_LABELS[0];
+      updateFilterChipStyles();
+    }
+
+    function updateFilterChipStyles() {
+      document.querySelectorAll('.filter-chip').forEach(ch => {
+        const active = ch.getAttribute('data-filter') === state.editor.filter;
+        ch.className = active
+          ? 'filter-chip px-2.5 py-1 rounded-full bg-blue-600 text-white'
+          : 'filter-chip px-2.5 py-1 rounded-full bg-white/10 text-gray-300';
+      });
+    }
+
+    function loadEditorPhoto() {
+      resetEditorControls();
+      const photo = state.editor.photos[state.editor.index];
+      if (!photo) return;
+      document.getElementById('editorPhotoName').textContent = photo.name;
+      document.getElementById('editorPhotoMeta').textContent =
+        `External Storage • ${state.editor.index + 1} / ${state.editor.photos.length} • ${photo.sizeMB.toFixed(1)} MB`;
+
+      const img = new Image();
+      img.onload = () => {
+        state.editor.imgObj = img;
+        drawEditorCanvas();
+      };
+      img.src = photo.dataUrl;
+
+      // Render smooth filmstrip
+      const strip = document.getElementById('editorFilmstrip');
+      strip.innerHTML = '';
+      state.editor.photos.forEach((p, idx) => {
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.className = `shrink-0 w-14 h-10 rounded-lg overflow-hidden border-2 transition ${
+          idx === state.editor.index ? 'border-blue-500 scale-105' : 'border-transparent opacity-60 hover:opacity-100'
+        }`;
+        thumb.innerHTML = `<img src="${p.dataUrl}" alt="${p.name}" class="w-full h-full object-cover" />`;
+        thumb.addEventListener('click', () => {
+          state.editor.index = idx;
+          loadEditorPhoto();
+        });
+        strip.appendChild(thumb);
+      });
+    }
+
+    function drawEditorCanvas() {
+      const img = state.editor.imgObj;
+      if (!img) return;
+      const canvas = document.getElementById('editorCanvas');
+      const ctx = canvas.getContext('2d');
+
+      // Compute crop source rectangle
+      let sx = 0, sy = 0, sw = img.width, sh = img.height;
+      if (state.editor.cropMode === 1) { // 1:1
+        const side = Math.min(img.width, img.height);
+        sx = (img.width - side) / 2; sy = (img.height - side) / 2; sw = side; sh = side;
+      } else if (state.editor.cropMode === 2) { // 4:3
+        const target = 4 / 3;
+        if (img.width / img.height > target) { sw = img.height * target; sx = (img.width - sw) / 2; }
+        else { sh = img.width / target; sy = (img.height - sh) / 2; }
+      } else if (state.editor.cropMode === 3) { // 16:9
+        const target = 16 / 9;
+        if (img.width / img.height > target) { sw = img.height * target; sx = (img.width - sw) / 2; }
+        else { sh = img.width / target; sy = (img.height - sh) / 2; }
+      }
+
+      const rotated90 = (state.editor.rotate % 180) !== 0;
+      canvas.width = rotated90 ? sh : sw;
+      canvas.height = rotated90 ? sw : sh;
+
+      let filterStr = `brightness(${state.editor.brightness}%) contrast(${state.editor.contrast}%) saturate(${state.editor.saturation}%)`;
+      if (state.editor.filter === 'vivid') filterStr += ' saturate(135%) contrast(112%)';
+      else if (state.editor.filter === 'warm') filterStr += ' sepia(28%) saturate(120%)';
+      else if (state.editor.filter === 'mono') filterStr += ' grayscale(100%) contrast(115%)';
+
+      ctx.save();
+      ctx.filter = filterStr;
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((state.editor.rotate * Math.PI) / 180);
+      if (state.editor.flipH) ctx.scale(-1, 1);
+      ctx.drawImage(img, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS
+    // =========================================================================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.getElementById('viewGallery').classList.toggle('hidden', tab !== 'gallery');
+      document.getElementById('viewExternal').classList.toggle('hidden', tab !== 'external');
+      document.getElementById('viewLogs').classList.toggle('hidden', tab !== 'logs');
+
+      ['tabGallery', 'tabExternal', 'tabLogs'].forEach(id => {
+        const isAct = (id === 'tabGallery' && tab === 'gallery')
+                   || (id === 'tabExternal' && tab === 'external')
+                   || (id === 'tabLogs' && tab === 'logs');
+        document.getElementById(id).className = isAct
+          ? 'nav-tab px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 bg-blue-600 text-white transition'
+          : 'nav-tab px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 text-gray-400 hover:text-white hover:bg-white/5 transition';
+      });
+      renderAll();
+    }
+
+    document.getElementById('tabGallery').addEventListener('click', () => switchTab('gallery'));
+    document.getElementById('tabExternal').addEventListener('click', () => switchTab('external'));
+    document.getElementById('tabLogs').addEventListener('click', () => switchTab('logs'));
+
+    document.getElementById('btnModeInner').addEventListener('click', () => { state.displayMode = 'inner'; renderDisplayMode(); });
+    document.getElementById('btnModeOuter').addEventListener('click', () => { state.displayMode = 'outer'; renderDisplayMode(); });
+
+    // Switch to Other App (Req 13 demo)
+    function toggleOtherApp(forceState) {
+      state.inOtherApp = typeof forceState === 'boolean' ? forceState : !state.inOtherApp;
+      document.getElementById('otherAppOverlay').classList.toggle('hidden', !state.inOtherApp);
+      document.getElementById('mainAppContainer').classList.toggle('hidden', state.inOtherApp);
+      document.getElementById('otherAppBtnLabel').textContent = state.inOtherApp ? 'Back to photo-backup' : 'Switch to Other App';
+      if (state.inOtherApp && state.backupJob.active) {
+        document.getElementById('modalBackupProgress').classList.add('hidden');
+        document.getElementById('bgBackupBanner').classList.remove('hidden');
+      }
+    }
+    document.getElementById('btnSwitchOtherApp').addEventListener('click', () => toggleOtherApp());
+    document.getElementById('btnReturnToApp').addEventListener('click', () => toggleOtherApp(false));
+
+    // Real photo upload into simulated Samsung Gallery
+    document.getElementById('realPhotoInput').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      let loaded = 0;
+      files.forEach((file, i) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          state.galleryPhotos.unshift({
+            id: 'usr_' + Date.now() + '_' + i,
+            name: file.name,
+            library: 'DCIM/Imported',
+            sizeMB: Math.max(0.2, file.size / (1024 * 1024)),
+            date: new Date().toISOString().slice(0, 10),
+            hash: pseudoSha256(file.name + '|' + file.size),
+            dataUrl: reader.result
+          });
+          loaded++;
+          if (loaded === files.length) {
+            addLog('INFO', `Detected ${files.length} new local photo(s) in DCIM/Imported.`);
+            showToast(`Added ${files.length} photo(s) to Samsung Gallery`);
+            renderAll();
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+      e.target.value = '';
+    });
+
+    // Selection Prompt Modal (Req 4, 5, 6)
+    function openSelectPromptModal() {
+      document.getElementById('promptPhotoSummary').textContent =
+        `${state.galleryPhotos.length} photos found in Samsung Gallery internal storage`;
+      document.getElementById('modalSelectPrompt').classList.remove('hidden');
+    }
+    document.getElementById('btnOpenSelectPrompt').addEventListener('click', openSelectPromptModal);
+    document.getElementById('btnCloseSelectPrompt').addEventListener('click', () => {
+      document.getElementById('modalSelectPrompt').classList.add('hidden');
+    });
+    document.getElementById('optDismiss').addEventListener('click', () => {
+      document.getElementById('modalSelectPrompt').classList.add('hidden');
+      showToast('Dismissed selection prompt.');
+    });
+    document.getElementById('optSelectAll').addEventListener('click', () => {
+      state.galleryPhotos.forEach(p => state.selectedPhotoIds.add(p.id));
+      document.getElementById('modalSelectPrompt').classList.add('hidden');
+      renderGallery();
+      openConfirmBackupModal();
+    });
+    document.getElementById('optSelectPhotos').addEventListener('click', () => {
+      state.selectionMode = 'manual';
+      document.getElementById('modalSelectPrompt').classList.add('hidden');
+      showToast('Tap individual photos to select, then click Back Up Selected.');
+      renderGallery();
+    });
+    document.getElementById('optSelectLibraries').addEventListener('click', () => {
+      state.selectionMode = 'libraries';
+      document.getElementById('modalSelectPrompt').classList.add('hidden');
+      showToast('Use checkboxes next to Gallery Libraries to pick albums.');
+      renderGallery();
+    });
+
+    // Quick selection toolbar
+    document.getElementById('btnQuickSelectAll').addEventListener('click', () => {
+      state.galleryPhotos.forEach(p => state.selectedPhotoIds.add(p.id));
+      renderGallery();
+    });
+    document.getElementById('btnQuickClearSel').addEventListener('click', () => {
+      state.selectedPhotoIds.clear();
+      state.selectedLibraries.clear();
+      renderGallery();
+    });
+    document.getElementById('btnTriggerBackup').addEventListener('click', openConfirmBackupModal);
+
+    // Confirm Backup Modal (Req 6, 7)
+    function openConfirmBackupModal() {
+      const cnt = state.selectedPhotoIds.size;
+      if (cnt === 0) { showToast('Select at least one photo first.'); return; }
+      const totalMB = state.galleryPhotos
+        .filter(p => state.selectedPhotoIds.has(p.id))
+        .reduce((a, p) => a + p.sizeMB, 0);
+      document.getElementById('confirmBackupSubtitle').textContent =
+        `${cnt} photo${cnt === 1 ? '' : 's'} selected (${totalMB.toFixed(1)} MB)`;
+      document.getElementById('modalConfirmBackup').classList.remove('hidden');
+    }
+    document.getElementById('btnCancelConfirmBackup').addEventListener('click', () => {
+      document.getElementById('modalConfirmBackup').classList.add('hidden');
+    });
+    document.getElementById('btnProceedChooseStorage').addEventListener('click', () => {
+      document.getElementById('modalConfirmBackup').classList.add('hidden');
+      openStoragePicker();
+    });
+
+    // Storage Picker controls
+    document.getElementById('btnClosePicker').addEventListener('click', () => {
+      document.getElementById('modalStoragePicker').classList.add('hidden');
+    });
+    document.getElementById('btnPickerBackDrives').addEventListener('click', openStoragePicker);
+    document.getElementById('btnPickerNewFolder').addEventListener('click', () => {
+      document.getElementById('newFolderInlineRow').classList.remove('hidden');
+      document.getElementById('newFolderNameInput').focus();
+    });
+    document.getElementById('btnCreateFolderCancel').addEventListener('click', () => {
+      document.getElementById('newFolderInlineRow').classList.add('hidden');
+      document.getElementById('newFolderNameInput').value = '';
+    });
+    document.getElementById('btnCreateFolderConfirm').addEventListener('click', () => {
+      const name = document.getElementById('newFolderNameInput').value.trim().replace(/[\\/]/g, '_');
+      if (!name) return;
+      const drive = state.drives.find(d => d.id === state.pickerDriveId);
+      if (!drive) return;
+      const node = getFolderNode(drive, state.pickerPath);
+      if (!node.folders[name]) {
+        node.folders[name] = { name, folders: {}, files: [] };
+        addLog('INFO', `Created subfolder "${name}" on ${drive.name}`);
+      }
+      document.getElementById('newFolderInlineRow').classList.add('hidden');
+      document.getElementById('newFolderNameInput').value = '';
+      renderPickerFolders();
+    });
+    document.getElementById('btnPickerOkStart').addEventListener('click', checkDuplicatesAndStartBackup);
+
+    // Backup Progress controls
+    document.getElementById('btnMinimizeBackground').addEventListener('click', () => {
+      state.backupJob.minimized = true;
+      document.getElementById('modalBackupProgress').classList.add('hidden');
+      document.getElementById('bgBackupBanner').classList.remove('hidden');
+      showToast('Backup running in background. You can use other apps freely.');
+    });
+    document.getElementById('btnResumeBackupModal').addEventListener('click', () => {
+      toggleOtherApp(false);
+      state.backupJob.minimized = false;
+      document.getElementById('bgBackupBanner').classList.add('hidden');
+      document.getElementById('modalBackupProgress').classList.remove('hidden');
+    });
+    document.getElementById('btnSimulateFault').addEventListener('click', () => {
+      triggerBackupFault('Simulated USB-C cable bump / I/O interruption during write.');
+    });
+    document.getElementById('btnResumeAfterFault').addEventListener('click', () => {
+      const drive = state.drives.find(d => d.id === state.backupJob.driveId);
+      if (drive) drive.mounted = true;
+      state.backupJob.pausedForFault = false;
+      document.getElementById('faultRecoveryBox').classList.add('hidden');
+      addLog('OK', 'Connection restored. Resuming backup cleanly from last verified checkpoint.');
+    });
+
+    // Delete from Phone Gallery Yes/No (Req 15 & 16)
+    document.getElementById('btnDeleteNo').addEventListener('click', () => {
+      document.getElementById('modalDeletePrompt').classList.add('hidden');
+      state.selectedPhotoIds.clear();
+      showToast('Backup complete. Original photos kept on phone.');
+      renderAll();
+    });
+    document.getElementById('btnDeleteYes').addEventListener('click', () => {
+      const backedIds = new Set(state.backupJob.completedIds);
+      const before = state.galleryPhotos.length;
+      state.galleryPhotos = state.galleryPhotos.filter(p => !backedIds.has(p.id));
+      state.selectedPhotoIds.clear();
+      const deletedCount = before - state.galleryPhotos.length;
+      document.getElementById('modalDeletePrompt').classList.add('hidden');
+      addLog('OK', `Deleted ${deletedCount} verified backed-up photo(s) from Samsung Gallery internal storage.`);
+      showToast(`Deleted ${deletedCount} photo(s) from phone Gallery.`);
+      renderAll();
+    });
+
+    document.getElementById('btnRestoreDemoPhotos').addEventListener('click', () => {
+      state.galleryPhotos = createInitialGalleryPhotos();
+      addLog('INFO', 'Reloaded 12 sample Samsung Gallery photos.');
+      renderAll();
+    });
+
+    // External Tab controls
+    document.getElementById('btnScanDrives').addEventListener('click', () => {
+      const m = state.drives.filter(d => d.mounted).length;
+      showToast(`USB-C scan complete: ${m} mounted external drive(s).`);
+      renderAll();
+    });
+    document.getElementById('btnExtUpFolder').addEventListener('click', () => {
+      state.extPath.pop();
+      renderExternalTab();
+    });
+    document.getElementById('btnExtEjectActive').addEventListener('click', () => {
+      if (state.extSelectedDriveId) ejectDrive(state.extSelectedDriveId);
+    });
+    document.getElementById('btnClearLogs').addEventListener('click', () => {
+      state.logs = [];
+      renderLogs();
+    });
+
+    // Photo Viewer & Editor controls (Req 19)
+    document.getElementById('btnCloseEditor').addEventListener('click', () => {
+      document.getElementById('modalPhotoEditor').classList.add('hidden');
+    });
+    document.getElementById('btnPrevPhoto').addEventListener('click', () => {
+      if (state.editor.photos.length <= 1) return;
+      state.editor.index = (state.editor.index - 1 + state.editor.photos.length) % state.editor.photos.length;
+      loadEditorPhoto();
+    });
+    document.getElementById('btnNextPhoto').addEventListener('click', () => {
+      if (state.editor.photos.length <= 1) return;
+      state.editor.index = (state.editor.index + 1) % state.editor.photos.length;
+      loadEditorPhoto();
+    });
+    document.getElementById('btnEditRotate').addEventListener('click', () => {
+      state.editor.rotate = (state.editor.rotate + 90) % 360;
+      drawEditorCanvas();
+    });
+    document.getElementById('btnEditFlip').addEventListener('click', () => {
+      state.editor.flipH = !state.editor.flipH;
+      drawEditorCanvas();
+    });
+    document.getElementById('btnEditCrop').addEventListener('click', () => {
+      state.editor.cropMode = (state.editor.cropMode + 1) % CROP_LABELS.length;
+      document.getElementById('cropModeLabel').textContent = CROP_LABELS[state.editor.cropMode];
+      drawEditorCanvas();
+    });
+    document.querySelectorAll('.filter-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.editor.filter = btn.getAttribute('data-filter');
+        updateFilterChipStyles();
+        drawEditorCanvas();
+      });
+    });
+    document.getElementById('sliderBright').addEventListener('input', (e) => {
+      state.editor.brightness = Number(e.target.value);
+      document.getElementById('valBright').textContent = `${state.editor.brightness}%`;
+      drawEditorCanvas();
+    });
+    document.getElementById('sliderContrast').addEventListener('input', (e) => {
+      state.editor.contrast = Number(e.target.value);
+      document.getElementById('valContrast').textContent = `${state.editor.contrast}%`;
+      drawEditorCanvas();
+    });
+    document.getElementById('sliderSat').addEventListener('input', (e) => {
+      state.editor.saturation = Number(e.target.value);
+      document.getElementById('valSat').textContent = `${state.editor.saturation}%`;
+      drawEditorCanvas();
+    });
+    document.getElementById('btnResetEdit').addEventListener('click', () => {
+      resetEditorControls();
+      drawEditorCanvas();
+    });
+    document.getElementById('btnSaveEdit').addEventListener('click', () => {
+      const canvas = document.getElementById('editorCanvas');
+      const photo = state.editor.photos[state.editor.index];
+      if (!photo) return;
+      photo.dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      photo.edited = true;
+      addLog('OK', `Saved edited photo "${photo.name}" directly to external storage.`);
+      showToast(`Saved edits to ${photo.name} on external drive.`);
+      renderExternalTab();
+      loadEditorPhoto();
+    });
+
+    // Boot
+    addLog('INFO', 'Initialized photo-backup for Samsung Galaxy Z Fold 8 (Inner & Outer Display adaptive engine).');
+    addLog('OK', `Scanned local internal MediaStore: ${state.galleryPhotos.length} photos across 4 libraries (Google Photos excluded).`);
+    renderAll();
+    // Auto-show initial Selection Prompt (Req 3 & 4)
+    setTimeout(openSelectPromptModal, 250);
+  </script>
+</body>
+</html>
