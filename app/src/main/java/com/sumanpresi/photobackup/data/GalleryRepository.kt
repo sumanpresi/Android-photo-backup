@@ -13,8 +13,8 @@ import kotlinx.coroutines.withContext
 /**
  * Reads the photos stored in the phone's internal storage through MediaStore, which is the
  * same index Samsung Gallery uses. It never opens Google Photos or its data: Google Photos'
- * cloud-only pictures are not files on the phone, so they are not in this index, and the app's
- * private folders (Android/data, Android/media) are skipped explicitly.
+ * cloud-only pictures are not files on the phone, so they are not in this index, and app-private
+ * folders (Android/data, Android/obb) are skipped explicitly.
  *
  * Nothing here writes to the phone. Deleting happens only through [deleteOrTrashRequest], which
  * shows Android's own confirmation dialog.
@@ -107,9 +107,16 @@ class GalleryRepository(private val context: Context) {
             return if (canOriginal) MediaStore.setRequireOriginal(uri) else uri
         }
 
-        fun isExcludedPath(rel: String): Boolean =
-            rel.startsWith("Android/", ignoreCase = true) ||
-                rel.equals("Android", ignoreCase = true) ||
-                rel.contains("com.google.android.apps.photos", ignoreCase = true)
+        /**
+         * Skips only app-private folders (Android/data, Android/obb) and anything belonging to
+         * Google Photos. Android/media is shared media that Samsung Gallery shows (WhatsApp
+         * Images, Telegram, …), so it IS included.
+         */
+        fun isExcludedPath(rel: String): Boolean {
+            val r = rel.trim('/')
+            return r.startsWith("Android/data", ignoreCase = true) ||
+                r.startsWith("Android/obb", ignoreCase = true) ||
+                r.contains("com.google.android.apps.photos", ignoreCase = true)
+        }
     }
 }
