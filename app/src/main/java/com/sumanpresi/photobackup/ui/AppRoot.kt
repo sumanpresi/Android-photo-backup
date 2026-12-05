@@ -109,6 +109,7 @@ fun AppRoot(vm: AppViewModel, permissions: Array<String>) {
     }
 
     Dialogs(vm)
+    UsbFormatFlow(vm)
 
     vm.busyText?.let { text ->
         AlertDialog(

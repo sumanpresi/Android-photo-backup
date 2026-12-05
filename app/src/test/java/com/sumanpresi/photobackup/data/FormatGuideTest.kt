@@ -27,6 +27,12 @@ class FormatGuideTest {
         assertFalse(FormatGuide.phoneCanMake(FileSystem.FAT32, 128 * gb))
     }
 
+    @Test fun appMakesExfatAndFat32NotNtfs() {
+        assertTrue(FormatGuide.appCanMake(FileSystem.EXFAT))
+        assertTrue(FormatGuide.appCanMake(FileSystem.FAT32))
+        assertFalse(FormatGuide.appCanMake(FileSystem.NTFS))
+    }
+
     @Test fun everyFormatHasInfo() {
         FileSystem.entries.forEach { assertTrue(FormatGuide.info(it).short.isNotBlank()) }
     }

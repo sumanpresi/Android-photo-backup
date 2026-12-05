@@ -67,6 +67,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val gallery = GalleryRepository(app)
     val drive = DriveRepository(app)
     private val jobs = BackupJobStore(app)
+    val usbFormat = com.sumanpresi.photobackup.data.format.UsbFormatController(app, viewModelScope)
 
     // ---- phone photos ----
     var hasPermission by mutableStateOf(false); private set

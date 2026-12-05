@@ -34,3 +34,12 @@ Before you start, copy the test album somewhere else as well (for example to a c
 ## Viewer and editing
 - [ ] Browse the drive: the grid scrolls smoothly through a folder with 1,000+ photos.
 - [ ] Rotate + crop a photo → Save copy. A new `_edited.jpg` appears and the original is unchanged.
+
+## Format (use a spare USB stick with nothing you need on it)
+- [ ] External Storage → Format: tapping each red **i** shows what the file system means.
+- [ ] Start stays disabled until "I understand" is ticked, and while a backup is running.
+- [ ] Start → Android asks to allow USB access → the "Erase this drive now?" step names the right stick.
+- [ ] Quick format as exFAT finishes in seconds; after unplug/replug the phone shows the drive with the new label and it is empty.
+- [ ] Repeat as FAT32. The drive also opens on a Windows PC or Mac.
+- [ ] Full format (Quick Format unticked) shows progress; "Stop wiping" ends early and the drive still works.
+- [ ] Back up a few photos to the freshly formatted drive and check them in Browse.
