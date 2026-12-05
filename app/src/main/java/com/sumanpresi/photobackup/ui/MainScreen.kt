@@ -124,7 +124,7 @@ private fun Header(vm: AppViewModel) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("photo-backup", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Palette.Text)
-                Text("Phone gallery to external USB-C / SD", fontSize = 12.sp, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${deviceName()} • Local Gallery to External USB-C", fontSize = 12.sp, color = Palette.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconOnly(Icons.Filled.Refresh, "Refresh") { vm.refreshDrives(); vm.rescan() }
         }
@@ -132,7 +132,7 @@ private fun Header(vm: AppViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 Text(
-                    "Samsung Gallery only • Google Photos untouched",
+                    "Samsung Gallery Only • Google Photos Untouched",
                     color = Palette.Green, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.GreenBg)
                         .border(1.dp, Palette.Green.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -142,7 +142,7 @@ private fun Header(vm: AppViewModel) {
             Icon(Icons.Filled.Usb, null, tint = Palette.Accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             val n = vm.drives.size
-            Text(if (n == 1) "1 drive" else "$n drives", color = Palette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(if (n == 1) "1 USB Drive" else "$n USB Drives", color = Palette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -214,7 +214,7 @@ private fun GalleryTab(vm: AppViewModel, wide: Boolean, onAllowAll: () -> Unit) 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Phone internal storage", color = Palette.TextDim, fontSize = 13.sp)
+                Text("${deviceName()} Internal Storage", color = Palette.TextDim, fontSize = 13.sp)
                 Text(
                     if (vm.scanning && vm.photos.isEmpty()) "Counting photos…" else "${vm.photos.size} photos detected",
                     color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
@@ -231,16 +231,16 @@ private fun GalleryTab(vm: AppViewModel, wide: Boolean, onAllowAll: () -> Unit) 
 
         if (wide) {
             Row(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.width(300.dp).fillMaxHeight(), contentPadding = PaddingValues(12.dp)) {
+                LazyColumn(Modifier.width(260.dp).fillMaxHeight(), contentPadding = PaddingValues(12.dp)) {
                     item { SectionLabel("Gallery Libraries") }
                     item { LibraryRow(null, vm) }
                     items(vm.albums, key = { it.relativePath }) { LibraryRow(it, vm) }
                 }
                 VerticalDivider(color = Palette.Border)
-                PhotoGrid(vm, album, shown, Modifier.weight(1f), columnsMin = 190) {}
+                PhotoGrid(vm, album, shown, Modifier.weight(1f), minCols = 3) {}
             }
         } else {
-            PhotoGrid(vm, album, shown, Modifier.fillMaxSize(), columnsMin = 150) {
+            PhotoGrid(vm, album, shown, Modifier.fillMaxSize(), minCols = 2) {
                 // Cover screen: libraries stacked above the grid.
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Gallery Libraries") }
                 item(span = { GridItemSpan(maxLineSpan) }) { LibraryRow(null, vm) }
@@ -319,15 +319,17 @@ private fun PhotoGrid(
     album: Album?,
     shown: List<LocalPhoto>,
     modifier: Modifier,
-    columnsMin: Int,
+    minCols: Int,
     header: LazyGridScope.() -> Unit,
-) {
+) = androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    // Like the design: 4 cards per row on the unfolded inner screen, 2 on the cover screen.
+    val cols = (maxWidth.value / 145f).toInt().coerceIn(minCols, 6)
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(columnsMin.dp),
+        columns = GridCells.Fixed(cols),
         contentPadding = PaddingValues(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
     ) {
         header()
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -714,6 +716,13 @@ private fun SafetyPanel() {
                 Text(it, color = Palette.Text, fontSize = 13.sp)
             }
         }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val ver = androidx.compose.runtime.remember {
+            runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
+                ?.let { "Version ${it.versionName} (build ${it.longVersionCode})" } ?: ""
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(ver, color = Palette.TextDim, fontSize = 12.sp)
     }
 }
 

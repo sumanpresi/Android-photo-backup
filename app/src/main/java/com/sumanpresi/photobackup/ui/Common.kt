@@ -136,3 +136,13 @@ fun PhotoTile(
         }
     }
 }
+
+/** The phone's own name as set in Settings (e.g. "Galaxy Z Fold7"), for headings like the design. */
+@androidx.compose.runtime.Composable
+fun deviceName(): String {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember {
+        runCatching { android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: "Samsung Galaxy"
+    }
+}
