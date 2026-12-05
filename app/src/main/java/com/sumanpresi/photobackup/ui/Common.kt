@@ -1,11 +1,9 @@
 package com.sumanpresi.photobackup.ui
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,9 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
@@ -35,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.net.Uri
@@ -44,17 +37,41 @@ import coil.compose.AsyncImage
 /** True on the Z Fold's big inner screen (or landscape), false on the narrow cover screen. */
 val LocalWide = compositionLocalOf { false }
 
-private val Brand = Color(0xFF1E5AA8)
+/** The app's dark look (deep navy background, blue accent), used on every screen. */
+object Palette {
+    val Bg = Color(0xFF0B0E14)
+    val Surface = Color(0xFF11151D)
+    val Card = Color(0xFF181D28)
+    val CardHi = Color(0xFF212838)
+    val Border = Color(0x1AFFFFFF)
+    val Primary = Color(0xFF2563EB)
+    val Accent = Color(0xFF60A5FA)
+    val Green = Color(0xFF34D399)
+    val GreenBg = Color(0xFF0E2A21)
+    val Amber = Color(0xFFF5B547)
+    val AmberBg = Color(0xFF2B2213)
+    val Folder = Color(0xFFFBBF24)
+    val Text = Color(0xFFF3F4F6)
+    val TextDim = Color(0xFF9CA3AF)
+    val Red = Color(0xFFF87171)
+}
 
 @Composable
 fun PhotoBackupTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val scheme: ColorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(primary = Color(0xFF9CC3FF))
-        else -> lightColorScheme(primary = Brand)
-    }
+    val scheme = darkColorScheme(
+        primary = Palette.Primary, onPrimary = Color.White,
+        primaryContainer = Color(0xFF1E3A8A), onPrimaryContainer = Color.White,
+        secondary = Palette.Accent, onSecondary = Color.Black,
+        secondaryContainer = Palette.CardHi, onSecondaryContainer = Palette.Text,
+        tertiary = Palette.Green,
+        background = Palette.Bg, onBackground = Palette.Text,
+        surface = Palette.Surface, onSurface = Palette.Text,
+        surfaceVariant = Palette.Card, onSurfaceVariant = Palette.TextDim,
+        surfaceContainerLowest = Palette.Bg, surfaceContainerLow = Palette.Surface,
+        surfaceContainer = Palette.Card, surfaceContainerHigh = Palette.Card, surfaceContainerHighest = Palette.CardHi,
+        outline = Palette.Border, outlineVariant = Palette.Border,
+        error = Palette.Red,
+    )
     MaterialTheme(colorScheme = scheme, content = content)
 }
 

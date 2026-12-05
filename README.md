@@ -53,7 +53,7 @@ The build checks that the published app is signed with your key and is not debug
 
 | Step | What you see |
 |---|---|
-| Open the app | The number of photos on the phone and the number of albums. |
+| Open the app | A dark home screen with three tabs: **Phone Gallery** (photos grouped by album, with tick boxes), **External Storage** (connected drives with used/free space, Browse and Eject) and **Integrity & Logs** (backup status, records on each drive, activity log). On the unfolded inner screen the album list and drive list sit beside the grid; on the cover screen they stack. |
 | Choose | **Select all photos**, **Let me pick photos**, **Select albums**, or **Dismiss**. |
 | Back up | Confirm, then choose the drive. All connected USB drives and SD cards are listed with their free space. |
 | First time per drive | Android shows the drive. Tap **Use this folder**, then **Allow**. |
@@ -61,8 +61,8 @@ The build checks that the published app is signed with your key and is not debug
 | Copying | A progress screen and a notification. You can use other apps or turn the screen off and the copy keeps going. |
 | After the backup | The app asks whether to delete the backed-up photos from the phone: **Move to Trash** (recoverable for 30 days), **Delete permanently**, or **No**. Android asks you to confirm once more. |
 | Next time | If the drive already holds some of the photos, a popup tells you how many. Each one is skipped only after its SHA-256 fingerprint is checked on the drive and on the phone; anything that doesn't match is copied again. |
-| Browse | Home → drive → **Browse**. A photo grid that scrolls smoothly, a full-screen viewer (swipe, pinch to zoom, details with GPS position), and **Edit** to rotate or crop. Edits are saved as a new `_edited.jpg` copy, so the original is never changed. |
-| Eject | Home → **Eject drive**. See the note on ejecting below. |
+| Browse | External Storage tab → **Browse**. A photo grid that scrolls smoothly, a full-screen viewer (swipe, pinch to zoom, details with GPS position), and **Edit** to rotate or crop. Edits are saved as a new `_edited.jpg` copy, so the original is never changed. |
+| Eject | External Storage tab → **Eject**. See the note on ejecting below. |
 
 On the drive, the photos are arranged in the same folders as on the phone, for example:
 

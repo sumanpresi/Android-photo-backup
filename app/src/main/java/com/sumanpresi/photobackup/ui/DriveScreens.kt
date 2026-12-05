@@ -75,15 +75,15 @@ fun ChooseDriveScreen(vm: AppViewModel, forBackup: Boolean) {
             } else {
                 Text("Available external storage", style = MaterialTheme.typography.titleSmall)
                 vm.drives.forEach { d ->
-                    Card(Modifier.fillMaxWidth().clickable { vm.openDrive(d, forBackup) }) {
-                        Column(Modifier.padding(16.dp)) {
-                            DriveRow(d)
-                            if (d.treeUri == null) Text(
-                                "First time only: Android will show the drive. Tap \"Use this folder\" and then \"Allow\" so photo-backup may save there.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    DriveCard(
+                        d, backedUp = d.uuid?.let { vm.backedUpOnDrive[it] }, active = false,
+                        onBrowse = { vm.openDrive(d, forBackup) }, onEject = null,
+                        browseLabel = if (forBackup) "Save here" else "Browse",
+                    )
+                    if (d.treeUri == null) Text(
+                        "First time only: Android will show the drive. Tap \"Use this folder\" and then \"Allow\" so photo-backup may save there.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
