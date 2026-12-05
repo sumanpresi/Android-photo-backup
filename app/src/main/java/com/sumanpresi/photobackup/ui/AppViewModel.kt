@@ -38,8 +38,6 @@ import java.util.concurrent.Executors
 
 sealed interface Screen {
     data object Home : Screen
-    data object SelectPhotos : Screen
-    data object SelectAlbums : Screen
     data class ChooseDrive(val forBackup: Boolean) : Screen
     data class Browse(val forBackup: Boolean) : Screen
     data object Progress : Screen
@@ -61,6 +59,8 @@ sealed interface Dialog {
 
 data class Crumb(val docId: String, val name: String)
 
+enum class Tab { Gallery, Storage, Integrity }
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     val gallery = GalleryRepository(app)
@@ -81,9 +81,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val screen: Screen get() = stack.last()
     var dialog by mutableStateOf<Dialog?>(null)
     var busyText by mutableStateOf<String?>(null); private set
+    var tab by mutableStateOf(Tab.Gallery)
+    /** Album folder shown in the gallery grid; null = all photos. */
+    var albumFilter by mutableStateOf<String?>(null)
 
     // ---- drives / browser ----
     var drives by mutableStateOf<List<DriveVolume>>(emptyList()); private set
+    /** Photos recorded in each drive's backup index, by drive uuid. */
+    var backedUpOnDrive by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+    /** Drive whose folders are shown inside the External Storage tab (inner screen). */
+    var openDriveUuid by mutableStateOf<String?>(null); private set
     var tree by mutableStateOf<Uri?>(null); private set
     var crumbs by mutableStateOf<List<Crumb>>(emptyList()); private set
     var entries by mutableStateOf<List<DocEntry>>(emptyList()); private set
@@ -105,6 +112,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        com.sumanpresi.photobackup.data.ActivityLog.init(app)
         ctx.getSystemService(StorageManager::class.java)
             .registerStorageVolumeCallback(Executors.newSingleThreadExecutor(), volumeCallback)
         refreshDrives()
@@ -155,6 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             albums = gallery.albums(list)
             selected = selected.filter { id -> list.any { it.id == id } }.toSet()
             scanning = false
+            log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Gallery scan: ${list.size} photos in ${albums.size} albums")
             if (!askedSelectionOnce && list.isNotEmpty() && stack.size == 1 && !workRunning && unfinished == null) {
                 askedSelectionOnce = true
                 dialog = Dialog.SelectionChoice
@@ -165,8 +174,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startBackupFlow() { dialog = Dialog.SelectionChoice }
 
     fun chooseAll() { selected = photos.map { it.id }.toSet(); dialog = Dialog.ConfirmBackup }
-    fun choosePhotos() { dialog = null; push(Screen.SelectPhotos) }
-    fun chooseAlbums() { dialog = null; push(Screen.SelectAlbums) }
+    fun choosePhotos() { dialog = null; goHome(); tab = Tab.Gallery; albumFilter = null }
+    fun chooseAlbums() { dialog = null; goHome(); tab = Tab.Gallery; albumsFirst = true }
+    /** On the cover screen, show the album list at the top so albums can be ticked. */
+    var albumsFirst by mutableStateOf(false)
+
+    fun log(level: com.sumanpresi.photobackup.data.ActivityLog.Level, text: String) =
+        com.sumanpresi.photobackup.data.ActivityLog.add(ctx, level, text)
 
     fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
     fun setAlbumSelected(album: Album, on: Boolean) {
@@ -182,15 +196,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshDrives() {
         viewModelScope.launch(Dispatchers.IO) {
             val list = runCatching { drive.removableDrives() }.getOrDefault(emptyList())
-            withContext(Dispatchers.Main) { drives = list }
+            val counts = list.mapNotNull { d ->
+                val t = d.treeUri ?: return@mapNotNull null
+                val n = runCatching { if (drive.isReachable(t)) BackupIndex(ctx, drive, t).load().size else null }.getOrNull()
+                if (d.uuid != null && n != null) d.uuid to n else null
+            }.toMap()
+            withContext(Dispatchers.Main) {
+                if (list.map { it.uuid } != drives.map { it.uuid }) {
+                    val added = list.filter { n -> drives.none { it.uuid == n.uuid } }
+                    val removed = drives.filter { o -> list.none { it.uuid == o.uuid } }
+                    added.forEach { log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Drive connected: ${it.label}") }
+                    removed.forEach { log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Drive removed: ${it.label}") }
+                }
+                drives = list
+                backedUpOnDrive = counts
+                if (openDriveUuid != null && list.none { it.uuid == openDriveUuid }) { openDriveUuid = null; entries = emptyList() }
+            }
         }
     }
 
     private var grantForBackup = true
-    fun openDrive(d: DriveVolume, forBackup: Boolean) {
+    private var grantInline = false
+    fun openDrive(d: DriveVolume, forBackup: Boolean, inline: Boolean = false) {
         val t = d.treeUri
-        if (t != null && drive.isReachable(t)) openTree(t, forBackup)
-        else { grantForBackup = forBackup; launchGrant = drive.grantIntent(d) }
+        if (t != null && drive.isReachable(t)) openTree(t, forBackup, inline)
+        else { grantForBackup = forBackup; grantInline = inline; launchGrant = drive.grantIntent(d) }
     }
 
     fun onGrantResult(uri: Uri?) {
@@ -198,14 +228,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (uri == null) return
         runCatching { drive.persistGrant(uri) }
         refreshDrives()
-        openTree(uri, grantForBackup)
+        log(com.sumanpresi.photobackup.data.ActivityLog.Level.OK, "Access allowed: ${drive.describeTree(uri)}")
+        openTree(uri, grantForBackup, grantInline)
     }
 
-    private fun openTree(t: Uri, forBackup: Boolean) {
+    private fun openTree(t: Uri, forBackup: Boolean, inline: Boolean = false) {
         tree = t
         crumbs = listOf(Crumb(drive.treeRootId(t), drive.describeTree(t)))
         loadFolder()
-        push(Screen.Browse(forBackup))
+        openDriveUuid = drive.treeRootId(t).substringBefore(':')
+        if (!inline) push(Screen.Browse(forBackup))
         if (forBackup) viewModelScope.launch(Dispatchers.IO) {
             val idx = runCatching { BackupIndex(ctx, drive, t).load() }.getOrDefault(emptyMap())
             if (idx.isNotEmpty()) {
@@ -337,6 +369,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             workRunning = true
             BackupBus.update(com.sumanpresi.photobackup.backup.BackupProgress(BackupState.RUNNING, total = job.items.size, destLabel = label))
             BackupWorker.start(ctx)
+            log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Backup started: ${job.items.size} photos → $label")
             goHome()
             push(Screen.Progress)
         }
@@ -447,6 +480,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onDeleteResult(ok: Boolean) {
         launchDelete = null
+        log(
+            if (ok) com.sumanpresi.photobackup.data.ActivityLog.Level.OK else com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
+            if (ok) "Verified photos removed from the phone" else "Removing photos from the phone was cancelled",
+        )
         if (ok) {
             jobs.clear()
             selected = emptySet()

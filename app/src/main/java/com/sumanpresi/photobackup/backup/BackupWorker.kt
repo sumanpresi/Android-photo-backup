@@ -22,6 +22,7 @@ import androidx.work.WorkerParameters
 import com.sumanpresi.photobackup.MainActivity
 import com.sumanpresi.photobackup.PhotoBackupApplication
 import com.sumanpresi.photobackup.R
+import com.sumanpresi.photobackup.data.ActivityLog
 import com.sumanpresi.photobackup.data.BackupIndex
 import com.sumanpresi.photobackup.data.DocEntry
 import com.sumanpresi.photobackup.data.DriveRepository
@@ -196,6 +197,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             store.markComplete()
             p = p.copy(state = BackupState.FINISHED, currentName = "", currentAlbum = "")
             BackupBus.update(p)
+            ActivityLog.add(
+                applicationContext, if (p.failed > 0) ActivityLog.Level.WARN else ActivityLog.Level.OK,
+                "Backup finished: ${p.copied} copied + verified, ${p.alreadyOnDrive} already on drive (fingerprint-checked)" +
+                    (if (p.failed > 0) ", ${p.failed} failed" else "") + (if (p.missing > 0) ", ${p.missing} no longer on phone" else ""),
+            )
             notifyFinal(
                 "Backup finished",
                 "${p.copied} copied, ${p.alreadyOnDrive} already on drive" + if (p.failed > 0) ", ${p.failed} could not be copied" else "",
@@ -203,9 +209,11 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             Result.success()
         } catch (e: Pause) {
             BackupBus.update(p.copy(state = BackupState.PAUSED, message = e.message))
+            ActivityLog.add(applicationContext, ActivityLog.Level.WARN, "Backup paused: ${e.message}")
             notifyFinal("Backup paused", e.message ?: "")
             Result.failure()
         } catch (e: CancellationException) {
+            ActivityLog.add(applicationContext, ActivityLog.Level.INFO, "Backup stopped after ${p.processed} of ${p.total} photos")
             BackupBus.update(p.copy(state = BackupState.CANCELLED, message = "Backup stopped. Photos copied so far are safe; tap Resume to continue."))
             throw e
         }

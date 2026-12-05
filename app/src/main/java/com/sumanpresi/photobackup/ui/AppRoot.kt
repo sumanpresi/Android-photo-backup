@@ -6,6 +6,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,9 +99,7 @@ fun AppRoot(vm: AppViewModel, permissions: Array<String>) {
         PermissionScreen { permLauncher.launch(permissions) }
     } else {
         when (val s = vm.screen) {
-            Screen.Home -> HomeScreen(vm, onAllowAll = { permLauncher.launch(permissions) })
-            Screen.SelectPhotos -> SelectPhotosScreen(vm)
-            Screen.SelectAlbums -> SelectAlbumsScreen(vm)
+            Screen.Home -> MainScreen(vm, onAllowAll = { permLauncher.launch(permissions) })
             is Screen.ChooseDrive -> ChooseDriveScreen(vm, s.forBackup)
             is Screen.Browse -> BrowseScreen(vm, s.forBackup)
             Screen.Progress -> ProgressScreen(vm)
@@ -145,20 +158,7 @@ private fun Dialogs(vm: AppViewModel) {
     when (val d = vm.dialog) {
         null -> Unit
 
-        Dialog.SelectionChoice -> AlertDialog(
-            onDismissRequest = close,
-            icon = { Icon(Icons.Filled.PhotoLibrary, null) },
-            title = { Text("${vm.photos.size} photos found") },
-            text = { Text("They are in ${vm.albums.size} albums on this phone (${formatBytes(vm.photos.sumOf { it.size })}). Which photos do you want to back up?") },
-            confirmButton = {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.chooseAll() }, Modifier.fillMaxWidth()) { Text("Select all photos") }
-                    FilledTonalButton(onClick = { vm.choosePhotos() }, Modifier.fillMaxWidth()) { Text("Let me pick photos") }
-                    FilledTonalButton(onClick = { vm.chooseAlbums() }, Modifier.fillMaxWidth()) { Text("Select albums") }
-                    TextButton(onClick = close, Modifier.fillMaxWidth()) { Text("Dismiss") }
-                }
-            },
-        )
+        Dialog.SelectionChoice -> SelectionChoiceDialog(vm, close)
 
         Dialog.ConfirmBackup -> {
             val sel = vm.selectedPhotos()
@@ -285,5 +285,72 @@ private fun Dialogs(vm: AppViewModel) {
             text = { Text(d.text) },
             confirmButton = { Button(onClick = close) { Text("OK") } },
         )
+    }
+}
+
+/** "Gallery scan complete" chooser, styled like the design mock-up. */
+@Composable
+private fun SelectionChoiceDialog(vm: AppViewModel, close: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(Palette.Card)
+                .border(1.dp, Palette.Border, shape).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier.size(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Color(0xFF1C2A44)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.ImageSearch, null, tint = Palette.Accent) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Gallery Scan Complete", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("${vm.photos.size} photos found in phone storage", color = Palette.Accent, fontSize = 13.sp)
+                }
+                Icon(
+                    Icons.Filled.Close, "Close", tint = Palette.TextDim,
+                    modifier = Modifier.size(22.dp).clip(CircleShape).clickable(onClick = close),
+                )
+            }
+            Text(
+                "${vm.albums.size} albums, ${formatBytes(vm.photos.sumOf { it.size })} (Google Photos untouched). How would you like to select photos for backup?",
+                color = Palette.TextDim, fontSize = 14.sp,
+            )
+            ChoiceCard(Icons.Filled.DoneAll, "Select All Photos", "Queue every photo and keep the album folders", primary = true) { vm.chooseAll() }
+            ChoiceCard(Icons.Filled.GridView, "Select Photos Manually", "Pick individual photos from the gallery grid") { vm.choosePhotos() }
+            ChoiceCard(Icons.Filled.FolderSpecial, "Select Libraries (Albums)", "Choose whole Gallery folders (Camera, Screenshots, …)", iconTint = Palette.Green) { vm.chooseAlbums() }
+            Box(
+                Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(Palette.CardHi)
+                    .clickable(onClick = close).padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Dismiss", color = Palette.Text, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    primary: Boolean = false,
+    iconTint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (primary) Palette.Primary else Palette.CardHi)
+            .border(1.dp, if (primary) Palette.Primary else Palette.Border, shape)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (primary) Color.White else iconTint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(subtitle, color = if (primary) Color.White.copy(alpha = 0.85f) else Palette.TextDim, fontSize = 12.sp)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (primary) Color.White else Palette.TextDim)
     }
 }
