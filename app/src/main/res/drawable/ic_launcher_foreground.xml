@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A photo frame with a mountain (for a geologist) and an arrow into a drive. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,34h44a4,4 0,0 1,4 4v26a4,4 0,0 1,-4 4H32a4,4 0,0 1,-4 -4V38a4,4 0,0 1,4 -4z" />
+    <path
+        android:fillColor="#1E5AA8"
+        android:pathData="M33,63l13,-17l9,11l6,-7l14,13z" />
+    <path
+        android:fillColor="#FFC845"
+        android:pathData="M68,44m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,70h8v6h6l-10,10l-10,-10h6z" />
+</vector>

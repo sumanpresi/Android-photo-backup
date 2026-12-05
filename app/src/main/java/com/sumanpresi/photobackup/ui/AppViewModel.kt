@@ -1,0 +1,470 @@
+package com.sumanpresi.photobackup.ui
+
+import android.app.Application
+import android.content.Intent
+import android.content.IntentSender
+import android.net.Uri
+import android.os.storage.StorageManager
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.sumanpresi.photobackup.backup.BackupBus
+import com.sumanpresi.photobackup.backup.BackupJob
+import com.sumanpresi.photobackup.backup.BackupJobStore
+import com.sumanpresi.photobackup.backup.BackupState
+import com.sumanpresi.photobackup.backup.BackupWorker
+import com.sumanpresi.photobackup.backup.ItemStatus
+import com.sumanpresi.photobackup.backup.JobItem
+import com.sumanpresi.photobackup.data.Album
+import com.sumanpresi.photobackup.data.BackupIndex
+import com.sumanpresi.photobackup.data.DocEntry
+import com.sumanpresi.photobackup.data.DriveRepository
+import com.sumanpresi.photobackup.data.DriveVolume
+import com.sumanpresi.photobackup.data.GalleryRepository
+import com.sumanpresi.photobackup.data.LocalPhoto
+import com.sumanpresi.photobackup.data.PhotoEditor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+
+sealed interface Screen {
+    data object Home : Screen
+    data object SelectPhotos : Screen
+    data object SelectAlbums : Screen
+    data class ChooseDrive(val forBackup: Boolean) : Screen
+    data class Browse(val forBackup: Boolean) : Screen
+    data object Progress : Screen
+    data class Viewer(val startIndex: Int) : Screen
+    data class Editor(val entry: DocEntry) : Screen
+}
+
+sealed interface Dialog {
+    data object SelectionChoice : Dialog
+    data object ConfirmBackup : Dialog
+    data class PreviousBackupFound(val photos: Int, val lastTime: Long, val lastDevice: String) : Dialog
+    data class AlreadyBackedUp(val already: Int, val newCount: Int, val newBytes: Long, val lastTime: Long, val verifiedIds: List<Long>) : Dialog
+    data class NotEnoughSpace(val need: Long, val free: Long) : Dialog
+    data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
+    data object Eject : Dialog
+    data object NewFolder : Dialog
+    data class Message(val title: String, val text: String) : Dialog
+}
+
+data class Crumb(val docId: String, val name: String)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx get() = getApplication<Application>()
+    val gallery = GalleryRepository(app)
+    val drive = DriveRepository(app)
+    private val jobs = BackupJobStore(app)
+
+    // ---- phone photos ----
+    var hasPermission by mutableStateOf(false); private set
+    var partialAccess by mutableStateOf(false); private set
+    var scanning by mutableStateOf(false); private set
+    var photos by mutableStateOf<List<LocalPhoto>>(emptyList()); private set
+    var albums by mutableStateOf<List<Album>>(emptyList()); private set
+    var selected by mutableStateOf<Set<Long>>(emptySet())
+    private var askedSelectionOnce = false
+
+    // ---- navigation ----
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    val screen: Screen get() = stack.last()
+    var dialog by mutableStateOf<Dialog?>(null)
+    var busyText by mutableStateOf<String?>(null); private set
+
+    // ---- drives / browser ----
+    var drives by mutableStateOf<List<DriveVolume>>(emptyList()); private set
+    var tree by mutableStateOf<Uri?>(null); private set
+    var crumbs by mutableStateOf<List<Crumb>>(emptyList()); private set
+    var entries by mutableStateOf<List<DocEntry>>(emptyList()); private set
+    var loadingFolder by mutableStateOf(false); private set
+    val images: List<DocEntry> get() = entries.filter { it.isImage }
+
+    // ---- backup ----
+    val progress = BackupBus.progress
+    var unfinished by mutableStateOf<Pair<Int, Int>?>(null); private set
+    var workRunning by mutableStateOf(false); private set
+    private var offeredDeleteForJob = false
+
+    /** One-shot requests the Activity must launch (system dialogs). */
+    var launchGrant by mutableStateOf<Intent?>(null)
+    var launchDelete by mutableStateOf<IntentSender?>(null)
+
+    private val volumeCallback = object : StorageManager.StorageVolumeCallback() {
+        override fun onStateChanged(volume: android.os.storage.StorageVolume) { refreshDrives() }
+    }
+
+    init {
+        ctx.getSystemService(StorageManager::class.java)
+            .registerStorageVolumeCallback(Executors.newSingleThreadExecutor(), volumeCallback)
+        refreshDrives()
+        refreshJobState()
+        viewModelScope.launch {
+            progress.collectLatest { p ->
+                if (p.state == BackupState.RUNNING) workRunning = true
+                if (p.state == BackupState.FINISHED && !offeredDeleteForJob) {
+                    offeredDeleteForJob = true
+                    workRunning = false
+                    unfinished = null
+                    offerDeleteFromJob()
+                }
+                if (p.state == BackupState.PAUSED || p.state == BackupState.CANCELLED) {
+                    workRunning = false
+                    refreshJobState()
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        ctx.getSystemService(StorageManager::class.java).unregisterStorageVolumeCallback(volumeCallback)
+    }
+
+    // ================= navigation =================
+    fun push(s: Screen) { stack.add(s) }
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
+        return true
+    }
+    fun goHome() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+
+    // ================= phone photos =================
+    fun onPermissions(full: Boolean, partial: Boolean) {
+        val before = hasPermission to partialAccess
+        hasPermission = full || partial
+        partialAccess = partial && !full
+        if (hasPermission && (before != (hasPermission to partialAccess) || photos.isEmpty()) && !scanning) rescan()
+    }
+
+    fun rescan() {
+        viewModelScope.launch {
+            scanning = true
+            val list = runCatching { gallery.scan() }.getOrDefault(emptyList())
+            photos = list
+            albums = gallery.albums(list)
+            selected = selected.filter { id -> list.any { it.id == id } }.toSet()
+            scanning = false
+            if (!askedSelectionOnce && list.isNotEmpty() && stack.size == 1 && !workRunning && unfinished == null) {
+                askedSelectionOnce = true
+                dialog = Dialog.SelectionChoice
+            }
+        }
+    }
+
+    fun startBackupFlow() { dialog = Dialog.SelectionChoice }
+
+    fun chooseAll() { selected = photos.map { it.id }.toSet(); dialog = Dialog.ConfirmBackup }
+    fun choosePhotos() { dialog = null; push(Screen.SelectPhotos) }
+    fun chooseAlbums() { dialog = null; push(Screen.SelectAlbums) }
+
+    fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
+    fun setAlbumSelected(album: Album, on: Boolean) {
+        val ids = album.photos.map { it.id }
+        selected = if (on) selected + ids else selected - ids.toSet()
+    }
+    fun selectedPhotos(): List<LocalPhoto> = photos.filter { it.id in selected }
+
+    fun confirmBackup() { if (selected.isNotEmpty()) dialog = Dialog.ConfirmBackup }
+    fun goChooseDrive() { dialog = null; refreshDrives(); push(Screen.ChooseDrive(forBackup = true)) }
+
+    // ================= drives =================
+    fun refreshDrives() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = runCatching { drive.removableDrives() }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) { drives = list }
+        }
+    }
+
+    private var grantForBackup = true
+    fun openDrive(d: DriveVolume, forBackup: Boolean) {
+        val t = d.treeUri
+        if (t != null && drive.isReachable(t)) openTree(t, forBackup)
+        else { grantForBackup = forBackup; launchGrant = drive.grantIntent(d) }
+    }
+
+    fun onGrantResult(uri: Uri?) {
+        launchGrant = null
+        if (uri == null) return
+        runCatching { drive.persistGrant(uri) }
+        refreshDrives()
+        openTree(uri, grantForBackup)
+    }
+
+    private fun openTree(t: Uri, forBackup: Boolean) {
+        tree = t
+        crumbs = listOf(Crumb(drive.treeRootId(t), drive.describeTree(t)))
+        loadFolder()
+        push(Screen.Browse(forBackup))
+        if (forBackup) viewModelScope.launch(Dispatchers.IO) {
+            val idx = runCatching { BackupIndex(ctx, drive, t).load() }.getOrDefault(emptyMap())
+            if (idx.isNotEmpty()) {
+                val last = idx.values.maxBy { it.time }
+                withContext(Dispatchers.Main) { dialog = Dialog.PreviousBackupFound(idx.size, last.time, last.device) }
+            }
+        }
+    }
+
+    fun loadFolder() {
+        val t = tree ?: return
+        val id = crumbs.lastOrNull()?.docId ?: return
+        viewModelScope.launch {
+            loadingFolder = true
+            val result = withContext(Dispatchers.IO) { runCatching { drive.list(t, id) } }
+            entries = result.getOrDefault(emptyList())
+            loadingFolder = false
+            if (result.isFailure) dialog = Dialog.Message(
+                "Drive not readable",
+                "The drive seems to be disconnected. Plug it in again, then go back and choose it.",
+            )
+        }
+    }
+
+    fun enter(entry: DocEntry) {
+        if (!entry.isDir) return
+        crumbs = crumbs + Crumb(entry.docId, entry.name)
+        loadFolder()
+    }
+
+    fun upTo(index: Int) {
+        if (index < crumbs.lastIndex) { crumbs = crumbs.take(index + 1); loadFolder() }
+    }
+
+    /** Returns true if it went up a folder (so the back button stays inside the browser). */
+    fun browserBack(): Boolean {
+        if (crumbs.size > 1) { upTo(crumbs.lastIndex - 1); return true }
+        return false
+    }
+
+    fun newFolder(name: String) {
+        val t = tree ?: return
+        val parent = crumbs.last().docId
+        dialog = null
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { drive.createDir(t, parent, name.trim()) } }
+            r.onSuccess { id -> crumbs = crumbs + Crumb(id, name.trim()); loadFolder() }
+                .onFailure { dialog = Dialog.Message("Could not create folder", it.message ?: "") }
+        }
+    }
+
+    // ================= backup =================
+    /** Called by the OK button in the folder chooser. */
+    fun backupHere() {
+        val t = tree ?: return
+        val chosen = selectedPhotos()
+        if (chosen.isEmpty()) { dialog = Dialog.Message("No photos selected", "Go back and choose photos first."); return }
+        viewModelScope.launch {
+            busyText = "Checking the drive for earlier backups…"
+            val check = withContext(Dispatchers.IO) { runCatching { checkAlreadyOnDrive(t, chosen) } }
+            busyText = null
+            val (alreadyIds, lastTime) = check.getOrElse {
+                dialog = Dialog.Message("Drive not readable", it.message ?: "Plug the drive in again and retry.")
+                return@launch
+            }
+            val newOnes = chosen.filter { it.id !in alreadyIds }
+            val newBytes = newOnes.sumOf { it.size }
+            val free = withContext(Dispatchers.IO) { drive.freeBytes(t) }
+            when {
+                alreadyIds.isNotEmpty() ->
+                    dialog = Dialog.AlreadyBackedUp(alreadyIds.size, newOnes.size, newBytes, lastTime, alreadyIds.toList())
+                free != null && free < newBytes + SAFETY_MARGIN ->
+                    dialog = Dialog.NotEnoughSpace(newBytes, free)
+                else -> startJob(chosen)
+            }
+        }
+    }
+
+    fun continueAfterAlreadyBackedUp() {
+        val t = tree ?: return
+        val chosen = selectedPhotos()
+        val d = dialog as? Dialog.AlreadyBackedUp
+        dialog = null
+        viewModelScope.launch {
+            val free = withContext(Dispatchers.IO) { drive.freeBytes(t) }
+            if (d != null && free != null && free < d.newBytes + SAFETY_MARGIN) dialog = Dialog.NotEnoughSpace(d.newBytes, free)
+            else startJob(chosen)
+        }
+    }
+
+    /** Ids of [chosen] photos that the drive's index lists AND that are still on the drive with the right size. */
+    private fun checkAlreadyOnDrive(t: Uri, chosen: List<LocalPhoto>): Pair<Set<Long>, Long> {
+        val index = BackupIndex(ctx, drive, t).load()
+        if (index.isEmpty()) return emptySet<Long>() to 0L
+        val rootId = drive.treeRootId(t)
+        val dirCache = HashMap<String, String>()
+        val listings = HashMap<String, Map<String, DocEntry>>()
+        val out = HashSet<Long>()
+        var last = 0L
+        for (p in chosen) {
+            val rec = index[p.key] ?: continue
+            val dir = rec.dest.substringBeforeLast('/', "")
+            val folder = drive.resolvePath(t, rootId, dir, false, dirCache) ?: continue
+            val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
+            val f = files[rec.dest.substringAfterLast('/').lowercase()]
+            if (f != null && f.size == rec.size) { out += p.id; last = maxOf(last, rec.time) }
+        }
+        return out to last
+    }
+
+    private fun startJob(chosen: List<LocalPhoto>) {
+        val t = tree ?: return
+        val destPath = crumbs.drop(1).joinToString("/") { it.name }
+        val label = crumbs.joinToString(" › ") { it.name }
+        val job = BackupJob(
+            tree = t,
+            destDocId = crumbs.last().docId,
+            destPath = destPath,
+            destLabel = label,
+            createdAt = System.currentTimeMillis(),
+            items = chosen.map { JobItem(it.id, it.size, it.mime, it.relativePath, it.name) },
+        )
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { jobs.save(job) }
+            offeredDeleteForJob = false
+            workRunning = true
+            BackupBus.update(com.sumanpresi.photobackup.backup.BackupProgress(BackupState.RUNNING, total = job.items.size, destLabel = label))
+            BackupWorker.start(ctx)
+            goHome()
+            push(Screen.Progress)
+        }
+    }
+
+    fun resume() {
+        offeredDeleteForJob = false
+        workRunning = true
+        BackupWorker.start(ctx)
+        if (screen != Screen.Progress) push(Screen.Progress)
+    }
+
+    fun stopBackup() { BackupWorker.stop(ctx) }
+
+    fun discardUnfinished() { jobs.clear(); unfinished = null; BackupBus.update(com.sumanpresi.photobackup.backup.BackupProgress()) }
+
+    fun refreshJobState() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val running = runCatching {
+                WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(BackupWorker.UNIQUE_NAME).get()
+                    .any { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+            }.getOrDefault(false)
+            val pending = if (jobs.hasUnfinished()) {
+                val job = jobs.load()
+                val done = jobs.done().values.count { it.status != ItemStatus.FAILED }
+                job?.let { done to it.items.size }
+            } else null
+            withContext(Dispatchers.Main) {
+                workRunning = running
+                unfinished = if (running) null else pending
+            }
+        }
+    }
+
+    // ================= delete from phone =================
+    private fun offerDeleteFromJob() {
+        viewModelScope.launch {
+            val (ids, jobTree) = withContext(Dispatchers.IO) {
+                jobs.done().values.filter { it.status == ItemStatus.COPIED || it.status == ItemStatus.ALREADY_ON_DRIVE }.map { it.id } to
+                    jobs.load()?.tree
+            }
+            if (ids.isNotEmpty() && jobTree != null) dialog = Dialog.DeleteAfterBackup(ids, jobTree)
+        }
+    }
+
+    fun reofferDelete() = offerDeleteFromJob()
+
+    fun offerDelete(ids: List<Long>) { tree?.let { dialog = Dialog.DeleteAfterBackup(ids, it) } }
+
+    /**
+     * Last safety check before deleting: every photo must still be on the drive with the right
+     * size. Only those are offered to Android's delete dialog, where you confirm once more.
+     */
+    fun deleteFromPhone(ids: List<Long>, driveTree: Uri, permanently: Boolean) {
+        dialog = null
+        viewModelScope.launch {
+            busyText = "Double-checking the copies on the drive…"
+            val safe = withContext(Dispatchers.IO) { runCatching { verifyOnDrive(ids, driveTree) } }
+            busyText = null
+            val ok = safe.getOrElse {
+                dialog = Dialog.Message("Not deleted", "The drive could not be checked (${it.message}). Nothing was deleted from your phone.")
+                return@launch
+            }
+            if (ok.isEmpty()) {
+                dialog = Dialog.Message("Not deleted", "The copies could not be confirmed on the drive, so nothing was deleted. Is the drive plugged in?")
+                return@launch
+            }
+            if (ok.size < ids.size) {
+                dialog = Dialog.Message(
+                    "Some photos kept",
+                    "${ids.size - ok.size} photo(s) could not be confirmed on the drive and will stay on your phone.",
+                )
+            }
+            launchDelete = gallery.deleteOrTrashRequest(ok, permanently).intentSender
+        }
+    }
+
+    private fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> {
+        val idSet = ids.toSet()
+        val byId = photos.associateBy { it.id }
+        if (!drive.isReachable(t)) throw IllegalStateException("drive not connected")
+        val index = BackupIndex(ctx, drive, t).load()
+        val rootId = drive.treeRootId(t)
+        val dirCache = HashMap<String, String>()
+        val listings = HashMap<String, Map<String, DocEntry>>()
+        return idSet.filter { id ->
+            val p = byId[id] ?: return@filter false
+            val rec = index[p.key] ?: return@filter false
+            val folder = drive.resolvePath(t, rootId, rec.dest.substringBeforeLast('/', ""), false, dirCache) ?: return@filter false
+            val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
+            files[rec.dest.substringAfterLast('/').lowercase()]?.size == p.size
+        }
+    }
+
+    fun onDeleteResult(ok: Boolean) {
+        launchDelete = null
+        if (ok) {
+            jobs.clear()
+            selected = emptySet()
+            rescan()
+            dialog = Dialog.Message("Done", "The backed-up photos were removed from your phone. They stay safe on the drive.")
+        }
+    }
+
+    // ================= eject =================
+    /**
+     * Android does not allow ordinary apps to unmount a drive (only the system can). The best an
+     * app can do is make sure everything is written (each photo is already synced to the drive),
+     * then open the system screen where "Unmount/Eject" is one tap.
+     */
+    fun ejectIntents(): List<Intent> = listOf(
+        Intent(Settings.ACTION_MEMORY_CARD_SETTINGS),
+        Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    // ================= editing =================
+    fun saveEdit(entry: DocEntry, rotation: Int, crop: android.graphics.RectF, onDone: (Boolean, String) -> Unit) {
+        val t = tree ?: return
+        val parent = crumbs.last().docId
+        viewModelScope.launch {
+            busyText = "Saving edited copy…"
+            val r = withContext(Dispatchers.IO) { runCatching { PhotoEditor(ctx, drive).saveEditedCopy(t, parent, entry, rotation, crop) } }
+            busyText = null
+            loadFolder()
+            r.onSuccess { onDone(true, "Saved as $it. The original was not changed.") }
+                .onFailure { onDone(false, it.message ?: "Could not save") }
+        }
+    }
+
+    companion object {
+        /** Keep a little room on the drive for the index and file-system overhead. */
+        private const val SAFETY_MARGIN = 50L * 1024 * 1024
+    }
+}
