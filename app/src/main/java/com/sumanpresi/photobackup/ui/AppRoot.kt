@@ -308,8 +308,8 @@ private fun SelectionChoiceDialog(vm: AppViewModel, close: () -> Unit) {
                 ) { Icon(Icons.Filled.ImageSearch, null, tint = Palette.Accent) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Gallery Scan Complete", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("${vm.photos.size} photos found in phone storage", color = Palette.Accent, fontSize = 13.sp)
+                    Text("Samsung Gallery Scan Complete", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("${vm.photos.size} photos found in Samsung Gallery internal storage", color = Palette.Accent, fontSize = 13.sp)
                 }
                 Icon(
                     Icons.Filled.Close, "Close", tint = Palette.TextDim,
@@ -317,7 +317,7 @@ private fun SelectionChoiceDialog(vm: AppViewModel, close: () -> Unit) {
                 )
             }
             Text(
-                "${vm.albums.size} albums, ${formatBytes(vm.photos.sumOf { it.size })} (Google Photos untouched). How would you like to select photos for backup?",
+                "Detected local photos in ${deviceName()} Gallery: ${vm.albums.size} albums, ${formatBytes(vm.photos.sumOf { it.size })} (Google Photos untouched). How would you like to select photos for backup?",
                 color = Palette.TextDim, fontSize = 14.sp,
             )
             ChoiceCard(Icons.Filled.DoneAll, "Select All Photos", "Queue every photo and keep the album folders", primary = true) { vm.chooseAll() }
