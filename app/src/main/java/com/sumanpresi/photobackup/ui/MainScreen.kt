@@ -459,13 +459,14 @@ private fun DriveList(vm: AppViewModel, inline: Boolean) {
             d, backedUp = d.uuid?.let { vm.backedUpOnDrive[it] }, active = inline && vm.openDriveUuid == d.uuid,
             onBrowse = { vm.openDrive(d, forBackup = false, inline = inline) },
             onEject = { vm.dialog = Dialog.Eject },
+            onFormat = { vm.dialog = Dialog.Format(d) },
         )
         Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
-fun DriveCard(d: DriveVolume, backedUp: Int?, active: Boolean, onBrowse: (() -> Unit)?, onEject: (() -> Unit)?, browseLabel: String = "Browse") {
+fun DriveCard(d: DriveVolume, backedUp: Int?, active: Boolean, onBrowse: (() -> Unit)?, onEject: (() -> Unit)?, browseLabel: String = "Browse", onFormat: (() -> Unit)? = null) {
     Column(
         Modifier.fillMaxWidth().clip(Round).background(if (active) Color(0xFF13203A) else Palette.Card)
             .border(1.dp, if (active) Palette.Primary.copy(alpha = 0.6f) else Palette.Border, Round).padding(14.dp),
@@ -505,11 +506,12 @@ fun DriveCard(d: DriveVolume, backedUp: Int?, active: Boolean, onBrowse: (() -> 
             Spacer(Modifier.height(8.dp))
             Text("${formatBytes(free)} free", color = Palette.TextDim, fontSize = 12.sp)
         }
-        if (onBrowse != null || onEject != null) {
+        if (onBrowse != null || onEject != null || onFormat != null) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onBrowse != null) SoftButton(if (d.treeUri == null) "Allow & $browseLabel" else browseLabel, modifier = Modifier.weight(1f), onClick = onBrowse)
                 if (onEject != null) SoftButton("Eject", color = Palette.Amber, background = Palette.AmberBg, onClick = onEject)
+                if (onFormat != null) SoftButton("Format", color = Palette.Red, background = Color(0xFF2A1416), onClick = onFormat)
             }
         }
     }
@@ -539,6 +541,8 @@ private fun DrivePane(vm: AppViewModel) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(d.label, Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    SoftButton("Format", color = Palette.Red, background = Color(0xFF2A1416)) { vm.dialog = Dialog.Format(d) }
+                    Spacer(Modifier.width(8.dp))
                     SoftButton("Eject Drive", color = Palette.Amber, background = Palette.AmberBg, icon = Icons.Filled.Eject) { vm.dialog = Dialog.Eject }
                 }
                 LazyRow(verticalAlignment = Alignment.CenterVertically) {

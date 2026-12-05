@@ -160,6 +160,8 @@ private fun Dialogs(vm: AppViewModel) {
 
         Dialog.SelectionChoice -> SelectionChoiceDialog(vm, close)
 
+        is Dialog.Format -> FormatDriveDialog(vm, d.drive, close)
+
         Dialog.ConfirmBackup -> {
             val sel = vm.selectedPhotos()
             AlertDialog(
