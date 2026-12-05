@@ -1,6 +1,7 @@
 package com.sumanpresi.photobackup.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.CloudDone
@@ -154,7 +155,7 @@ private fun AppViewModel.select(t: Tab) {
 private fun BottomNav(vm: AppViewModel) {
     androidx.compose.material3.NavigationBar(containerColor = Palette.Surface, tonalElevation = 0.dp) {
         navItems.forEach { item ->
-            androidx.compose.material3.NavigationBarItem(
+            NavigationBarItem(
                 selected = vm.tab == item.tab,
                 onClick = { vm.select(item.tab) },
                 icon = { NavIcon(item.icon, vm.badgeFor(item.tab)) },
