@@ -53,6 +53,7 @@ sealed interface Dialog {
     data class NotEnoughSpace(val need: Long, val free: Long) : Dialog
     data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
     data object Eject : Dialog
+    data class Format(val drive: DriveVolume) : Dialog
     data object NewFolder : Dialog
     data class Message(val title: String, val text: String) : Dialog
 }
