@@ -3,9 +3,9 @@ package com.sumanpresi.photobackup.data
 /**
  * Plain-language facts about drive formats ("file systems"), used by the Format screen.
  *
- * Android does not let ordinary apps format a drive: only the phone's own Settings can, and it
- * chooses the file system by itself (AOSP vold "auto": FAT32 for drives up to about 32 GB,
- * exFAT for bigger drives). NTFS can only be made on a computer.
+ * The app formats USB drives itself as exFAT or FAT32 (see format/DiskFormatter). NTFS can only
+ * be made on a computer. For a memory card in the phone's own slot, only the phone's Settings can
+ * format, and it picks the file system itself (AOSP vold "auto": FAT32 up to about 32 GB, exFAT above).
  */
 object FormatGuide {
 
@@ -29,6 +29,9 @@ object FormatGuide {
     /** True when the phone can make this file system on this drive; otherwise a computer is needed. */
     fun phoneCanMake(fs: FileSystem, totalBytes: Long?): Boolean = fs == phoneWouldUse(totalBytes)
 
+    /** True when this app can format a USB drive with this file system. */
+    fun appCanMake(fs: FileSystem): Boolean = fs != FileSystem.NTFS
+
     /** The format we suggest for photo backups on a drive of this size. */
     fun recommended(totalBytes: Long?): FileSystem = phoneWouldUse(totalBytes)
 
@@ -45,7 +48,7 @@ object FormatGuide {
             worksWith = "Almost everything: phones, Windows, Mac, Linux, old TVs, car stereos, cameras.",
             maxFile = "4 GB per file. Long videos larger than 4 GB will not fit.",
             bestFor = "Small drives (32 GB or less) and devices that only understand FAT32.",
-            watchOut = "Windows only offers FAT32 for drives up to 32 GB.",
+            watchOut = "Windows only offers FAT32 for drives up to 32 GB. On bigger drives it works, but exFAT is the better choice.",
         )
         FileSystem.NTFS -> Info(
             short = "Windows' own format, built for internal hard disks.",

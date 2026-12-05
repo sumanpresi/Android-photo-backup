@@ -63,7 +63,7 @@ The build checks that the published app is signed with your key and is not debug
 | Next time | If the drive already holds some of the photos, a popup tells you how many. Each one is skipped only after its SHA-256 fingerprint is checked on the drive and on the phone; anything that doesn't match is copied again. |
 | Browse | External Storage tab → **Browse**. A photo grid that scrolls smoothly, a full-screen viewer (swipe, pinch to zoom, details with GPS position), and **Edit** to rotate or crop. Edits are saved as a new `_edited.jpg` copy, so the original is never changed. |
 | Eject | External Storage tab → **Eject**. See the note on ejecting below. |
-| Format a drive | External Storage tab → **Format**. Pick exFAT, FAT32 or NTFS (tap the red **i** to see what each one means), tick the warning box, then follow the steps. See the note on formatting below. |
+| Format a drive | External Storage tab → **Format**. Pick exFAT or FAT32 (tap the red **i** to see what each one means), type a volume label, choose Quick Format, tick the warning box and press **Start**. Allow USB access when Android asks, confirm the last step, and the app formats the drive. Then unplug it and plug it back in. |
 
 On the drive, the photos are arranged in the same folders as on the phone, for example:
 
@@ -87,7 +87,7 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 ## Limitations
 
 * **Ejecting:** Android only allows the system itself to unmount a drive, not ordinary apps (whether or not they come from the Play Store). The **Eject drive** button checks that no backup is running and then opens Android's storage settings, where unmounting is one tap: choose the drive, then **Unmount**. Every copied photo is already synced to the drive, so unplugging after a finished backup is safe.
-* **Formatting:** Android does not let apps format drives either. The **Format** screen explains each file system, warns that every backup on the drive will be erased and asks you to confirm, then opens the phone's storage settings where you tap the drive and **Format**. The phone chooses the file system itself: FAT32 for drives up to 32 GB and exFAT for bigger ones. NTFS (and FAT32 on a big drive) can only be made on a computer, so the app shows the Windows steps instead.
+* **Formatting:** the app formats USB sticks, SSDs and USB card readers itself, as exFAT or FAT32, by talking to the drive directly over USB (the same way a computer does). Android disconnects the drive while this happens, so unplug and replug it afterwards. NTFS can only be made on a computer, and a memory card in the phone's own slot can only be formatted from the phone's storage settings; the app shows the steps for both. Drives bigger than 2 TB are not supported yet.
 * Only **photos** are backed up, not videos.
 * Android 15 and newer limit background copying to about 6 hours a day. A very large first backup may pause and need **Resume** the next day.
 * Edited copies are saved at up to 6144 pixels on the long side, so a 200 MP photo isn't loaded at full size and the phone doesn't run out of memory. The original stays at full size.
