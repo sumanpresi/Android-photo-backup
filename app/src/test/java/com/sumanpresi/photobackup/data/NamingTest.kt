@@ -18,7 +18,13 @@ class NamingTest {
     @Test fun keyIgnoresSlashes() = assertEquals(backupKey("/DCIM/Camera/", "x.jpg", 5), backupKey("DCIM/Camera", "x.jpg", 5))
 
     @Test fun skipsAppPrivateAndGooglePhotosFolders() {
-        assertTrue(GalleryRepository.isExcludedPath("Android/media/com.whatsapp"))
+        assertTrue(GalleryRepository.isExcludedPath("Android/data/com.example/cache"))
+        assertTrue(GalleryRepository.isExcludedPath("Android/obb/com.example"))
+        // Shared media that Samsung Gallery shows must be included:
+        assertFalse(GalleryRepository.isExcludedPath("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images"))
+        assertFalse(GalleryRepository.isExcludedPath("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents"))
+        assertFalse(GalleryRepository.isExcludedPath("Google Drive/2 Areas/Finance/Pending Maintenance C5C"))
+        assertFalse(GalleryRepository.isExcludedPath("DCIM/Document scans"))
         assertTrue(GalleryRepository.isExcludedPath("Pictures/com.google.android.apps.photos/cache"))
         assertFalse(GalleryRepository.isExcludedPath("DCIM/Camera"))
         assertFalse(GalleryRepository.isExcludedPath("Pictures/Screenshots"))
