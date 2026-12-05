@@ -12,6 +12,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # "true" once the four signing secrets are set up (see README → "Your signing key").
+      HAS_SIGNING_KEY: ${{ secrets.SIGNING_KEYSTORE_BASE64 != '' && secrets.SIGNING_STORE_PASSWORD != '' && secrets.SIGNING_KEY_ALIAS != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,27 +27,48 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build the app and run the tests
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - name: Run the tests and build the test version
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
-      - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk photo-backup.apk
-
-      - name: Keep the APK with this build (Actions tab → this run → Artifacts)
+      - name: Keep the test version with this build (Actions tab → this run → Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: photo-backup-apk
-          path: photo-backup.apk
+          name: photo-backup-TEST-build
+          path: app/build/outputs/apk/debug/app-debug.apk
 
-      # After every change to main, the newest APK is also put on the Releases page,
-      # so it can be downloaded straight from the phone's browser (no GitHub login needed
-      # for public repositories, no zip to unpack).
-      - name: Publish as the "latest" release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # ---- The real app, signed with your private key (only when the secrets exist) ----
+      - name: Build the real app, signed with your private key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export SIGNING_STORE_FILE="$RUNNER_TEMP/release.keystore"
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$SIGNING_STORE_FILE"
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$SIGNING_STORE_FILE"
+          APK=app/build/outputs/apk/release/app-release.apk
+          # Refuse to publish anything that is not properly signed or that is debuggable.
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
+          if grep -qi "CN=Android Debug" signer.txt; then echo "Signed with the debug key - refusing"; exit 1; fi
+          if "$BT/aapt" dump badging "$APK" | grep -q "application-debuggable"; then echo "Debuggable - refusing"; exit 1; fi
+          cp "$APK" photo-backup.apk
+
+      - name: Publish the real app as the "latest" release
+        if: env.HAS_SIGNING_KEY == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest photo-backup.apk \
-            --title "photo-backup – latest build" \
-            --notes "Download photo-backup.apk on your phone and open it to install. Built from commit ${GITHUB_SHA::7}."
+            --title "photo-backup – latest" \
+            --notes "Download photo-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
+
+      - name: Remind that the signing key is missing
+        if: env.HAS_SIGNING_KEY != 'true'
+        run: |
+          echo "::warning::No signing key secrets yet, so only the TEST version was built and nothing was published. See README → 'Your signing key'."

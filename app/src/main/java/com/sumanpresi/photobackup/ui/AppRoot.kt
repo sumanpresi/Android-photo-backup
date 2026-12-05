@@ -190,18 +190,20 @@ private fun Dialogs(vm: AppViewModel) {
             title = { Text(if (d.newCount == 0) "Already backed up" else "Some photos are already backed up") },
             text = {
                 Text(
-                    if (d.newCount == 0) "All ${d.already} selected photos are already safely on this drive" +
-                        (if (d.lastTime > 0) " (backed up ${formatDate(d.lastTime)})" else "") + ". There is nothing new to copy."
-                    else "${d.already} of the selected photos are already on this drive" +
-                        (if (d.lastTime > 0) " (backed up ${formatDate(d.lastTime)})" else "") +
-                        ". Only the ${d.newCount} new photos (${formatBytes(d.newBytes)}) will be copied.",
+                    (if (d.newCount == 0) "All ${d.already} selected photos appear to be on this drive already"
+                    else "${d.already} of the selected photos appear to be on this drive already") +
+                        (if (d.lastTime > 0) " (backed up ${formatDate(d.lastTime)})" else "") + ".\n\n" +
+                        "Before skipping any of them, the app checks each one's SHA-256 fingerprint on the drive and on the phone. " +
+                        "If one doesn't match, it is copied again." +
+                        (if (d.newCount > 0) " The ${d.newCount} new photos (${formatBytes(d.newBytes)}) will be copied." else ""),
                 )
             },
             confirmButton = {
-                if (d.newCount == 0) Button(onClick = { vm.offerDelete(d.verifiedIds) }) { Text("Free up phone space…") }
-                else Button(onClick = { vm.continueAfterAlreadyBackedUp() }) { Text("Back up ${d.newCount} new") }
+                Button(onClick = { vm.continueAfterAlreadyBackedUp() }) {
+                    Text(if (d.newCount == 0) "Check them" else "Back up ${d.newCount} new")
+                }
             },
-            dismissButton = { TextButton(onClick = close) { Text(if (d.newCount == 0) "OK" else "Cancel") } },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
 
         is Dialog.NotEnoughSpace -> AlertDialog(

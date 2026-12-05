@@ -52,38 +52,17 @@ class BackupIndex(
         val uri = runCatching { indexFile(create = false) }.getOrNull() ?: return emptyMap()
         val out = LinkedHashMap<String, Record>()
         context.contentResolver.openInputStream(uri)?.bufferedReader()?.useLines { lines ->
-            lines.forEach { line ->
-                if (line.isBlank()) return@forEach
-                runCatching {
-                    val j = JSONObject(line)
-                    val r = Record(
-                        key = j.getString("k"),
-                        sha256 = j.getString("sha"),
-                        size = j.getLong("size"),
-                        source = j.optString("src"),
-                        dest = j.getString("dst"),
-                        time = j.optLong("t"),
-                        device = j.optString("dev"),
-                    )
-                    out[r.key] = r
-                } // a damaged line (e.g. cut off by unplugging) is skipped, the rest still counts
-            }
+            lines.forEach { line -> parseLine(line)?.let { out[it.key] = it } }
         }
         return out
     }
 
     fun append(record: Record) {
-        val line = JSONObject()
-            .put("k", record.key)
-            .put("sha", record.sha256)
-            .put("size", record.size)
-            .put("src", record.source)
-            .put("dst", record.dest)
-            .put("t", record.time)
-            .put("dev", record.device)
-            .toString() + "\n"
+        val line = formatLine(record)
         val uri = indexFile(create = true) ?: throw IOException("Cannot create backup index on drive")
-        val bytes = line.toByteArray(Charsets.UTF_8)
+        // Leading newline: if an earlier write was cut off mid-line, this record still starts on
+        // a fresh line, so only the damaged line is lost (blank lines are ignored when reading).
+        val bytes = ("\n" + line).toByteArray(Charsets.UTF_8)
         try {
             context.contentResolver.openFileDescriptor(uri, "wa")?.use { pfd ->
                 FileOutputStream(pfd.fileDescriptor).use { out ->
@@ -105,6 +84,37 @@ class BackupIndex(
     }
 
     companion object {
+        /** One record as one line of JSON (ends with a newline). */
+        fun formatLine(record: Record): String = JSONObject()
+            .put("k", record.key)
+            .put("sha", record.sha256)
+            .put("size", record.size)
+            .put("src", record.source)
+            .put("dst", record.dest)
+            .put("t", record.time)
+            .put("dev", record.device)
+            .toString() + "\n"
+
+        /**
+         * Reads one line. A damaged line (e.g. cut off when the drive was unplugged while it was
+         * being written) gives null and is skipped; all other lines still count.
+         */
+        fun parseLine(line: String): Record? {
+            if (line.isBlank()) return null
+            return runCatching {
+                val j = JSONObject(line)
+                Record(
+                    key = j.getString("k"),
+                    sha256 = j.getString("sha"),
+                    size = j.getLong("size"),
+                    source = j.optString("src"),
+                    dest = j.getString("dst"),
+                    time = j.optLong("t"),
+                    device = j.optString("dev"),
+                )
+            }.getOrNull()
+        }
+
         const val DIR = ".photo-backup"
         const val FILE = "index.jsonl"
         val deviceName: String get() = "${Build.MANUFACTURER} ${Build.MODEL}"

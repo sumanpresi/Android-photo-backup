@@ -13,31 +13,47 @@ android {
         // Android 11+ is needed for MediaStore delete/trash requests.
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        // Every GitHub build gets a higher number, so a new APK always installs as an update.
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        // A fixed debug key is committed on purpose (it is NOT a secret: it is the
-        // standard "android"/"android" debug key). It lets every new APK built by
-        // GitHub Actions install as an update over the previous one, keeping the
-        // app's saved drive permissions instead of forcing an uninstall.
+        // Test builds only: the standard public "android"/"android" debug key. It is NOT used
+        // for the app you install day to day.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // The real app: your private key. It is never stored in this repository. GitHub Actions
+        // writes it from the encrypted secret SIGNING_KEYSTORE_BASE64 into a temporary file and
+        // passes its location and passwords in these environment variables.
+        val releaseStore = System.getenv("SIGNING_STORE_FILE")
+        if (!releaseStore.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         debug {
+            // Installs next to the real app as "photo-backup (test)" instead of replacing it.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-test"
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            // Unsigned unless the private key is provided (see above); CI refuses to publish unsigned.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -73,4 +89,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

@@ -1,6 +1,9 @@
 package com.sumanpresi.photobackup.data
 
+import android.Manifest
 import android.content.ContentUris
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
@@ -92,6 +95,18 @@ class GalleryRepository(private val context: Context) {
         }
 
     companion object {
+        /**
+         * The photo exactly as stored. With "location in photos" permission Android gives the
+         * original bytes including GPS coordinates; without it Android silently strips them.
+         * Backups and all later fingerprint checks read through this same address.
+         */
+        fun originalUri(context: Context, id: Long): Uri {
+            val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), id)
+            val canOriginal = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            return if (canOriginal) MediaStore.setRequireOriginal(uri) else uri
+        }
+
         fun isExcludedPath(rel: String): Boolean =
             rel.startsWith("Android/", ignoreCase = true) ||
                 rel.equals("Android", ignoreCase = true) ||
