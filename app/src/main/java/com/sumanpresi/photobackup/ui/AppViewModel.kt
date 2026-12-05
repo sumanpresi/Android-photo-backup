@@ -91,6 +91,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var drives by mutableStateOf<List<DriveVolume>>(emptyList()); private set
     /** Photos recorded in each drive's backup index, by drive uuid. */
     var backedUpOnDrive by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+    /** Backup keys recorded on the connected drives, to mark photos that are already on a drive. */
+    var backedUpKeys by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Gallery view: dense square thumbnails (true) or cards with file details (false). */
+    var denseGrid by mutableStateOf(true)
     /** Drive whose folders are shown inside the External Storage tab (inner screen). */
     var openDriveUuid by mutableStateOf<String?>(null); private set
     var tree by mutableStateOf<Uri?>(null); private set
@@ -189,6 +193,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ids = album.photos.map { it.id }
         selected = if (on) selected + ids else selected - ids.toSet()
     }
+    /** Photos not yet recorded on any connected drive (all photos when no drive has been used). */
+    fun notBackedUp(): List<LocalPhoto> = photos.filter { it.key !in backedUpKeys }
+
+    /** The home screen's main button: select everything that still needs a backup and continue. */
+    fun backUpNew() {
+        val todo = notBackedUp()
+        if (todo.isEmpty()) { dialog = Dialog.Message("All backed up", "Every photo on this phone is already on a connected drive."); return }
+        selected = todo.map { it.id }.toSet()
+        dialog = Dialog.ConfirmBackup
+    }
+
+    fun setSelected(ids: Collection<Long>, on: Boolean) {
+        selected = if (on) selected + ids else selected - ids.toSet()
+    }
+
     fun selectedPhotos(): List<LocalPhoto> = photos.filter { it.id in selected }
 
     fun confirmBackup() { if (selected.isNotEmpty()) dialog = Dialog.ConfirmBackup }
@@ -198,10 +217,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshDrives() {
         viewModelScope.launch(Dispatchers.IO) {
             val list = runCatching { drive.removableDrives() }.getOrDefault(emptyList())
+            val keys = HashSet<String>()
             val counts = list.mapNotNull { d ->
                 val t = d.treeUri ?: return@mapNotNull null
-                val n = runCatching { if (drive.isReachable(t)) BackupIndex(ctx, drive, t).load().size else null }.getOrNull()
-                if (d.uuid != null && n != null) d.uuid to n else null
+                val idx = runCatching { if (drive.isReachable(t)) BackupIndex(ctx, drive, t).load() else null }.getOrNull()
+                idx?.let { keys.addAll(it.keys) }
+                if (d.uuid != null && idx != null) d.uuid to idx.size else null
             }.toMap()
             withContext(Dispatchers.Main) {
                 if (list.map { it.uuid } != drives.map { it.uuid }) {
@@ -212,6 +233,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 drives = list
                 backedUpOnDrive = counts
+                backedUpKeys = keys
                 if (openDriveUuid != null && list.none { it.uuid == openDriveUuid }) { openDriveUuid = null; entries = emptyList() }
             }
         }
