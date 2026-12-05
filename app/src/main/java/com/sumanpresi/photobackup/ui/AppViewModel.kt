@@ -29,6 +29,7 @@ import com.sumanpresi.photobackup.data.DriveVolume
 import com.sumanpresi.photobackup.data.GalleryRepository
 import com.sumanpresi.photobackup.data.LocalPhoto
 import com.sumanpresi.photobackup.data.PhotoEditor
+import com.sumanpresi.photobackup.data.Verification
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -50,7 +51,7 @@ sealed interface Dialog {
     data object SelectionChoice : Dialog
     data object ConfirmBackup : Dialog
     data class PreviousBackupFound(val photos: Int, val lastTime: Long, val lastDevice: String) : Dialog
-    data class AlreadyBackedUp(val already: Int, val newCount: Int, val newBytes: Long, val lastTime: Long, val verifiedIds: List<Long>) : Dialog
+    data class AlreadyBackedUp(val already: Int, val newCount: Int, val newBytes: Long, val lastTime: Long) : Dialog
     data class NotEnoughSpace(val need: Long, val free: Long) : Dialog
     data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
     data object Eject : Dialog
@@ -275,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val free = withContext(Dispatchers.IO) { drive.freeBytes(t) }
             when {
                 alreadyIds.isNotEmpty() ->
-                    dialog = Dialog.AlreadyBackedUp(alreadyIds.size, newOnes.size, newBytes, lastTime, alreadyIds.toList())
+                    dialog = Dialog.AlreadyBackedUp(alreadyIds.size, newOnes.size, newBytes, lastTime)
                 free != null && free < newBytes + SAFETY_MARGIN ->
                     dialog = Dialog.NotEnoughSpace(newBytes, free)
                 else -> startJob(chosen)
@@ -295,7 +296,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Ids of [chosen] photos that the drive's index lists AND that are still on the drive with the right size. */
+    /**
+     * Quick look (names and sizes only) for the popup. It decides nothing: the backup itself
+     * re-checks fingerprints before skipping any photo.
+     */
     private fun checkAlreadyOnDrive(t: Uri, chosen: List<LocalPhoto>): Pair<Set<Long>, Long> {
         val index = BackupIndex(ctx, drive, t).load()
         if (index.isEmpty()) return emptySet<Long>() to 0L
@@ -380,7 +384,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reofferDelete() = offerDeleteFromJob()
 
-    fun offerDelete(ids: List<Long>) { tree?.let { dialog = Dialog.DeleteAfterBackup(ids, it) } }
 
     /**
      * Last safety check before deleting: every photo must still be on the drive with the right
@@ -389,7 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteFromPhone(ids: List<Long>, driveTree: Uri, permanently: Boolean) {
         dialog = null
         viewModelScope.launch {
-            busyText = "Double-checking the copies on the drive…"
+            busyText = "Checking the copies on the drive…"
             val safe = withContext(Dispatchers.IO) { runCatching { verifyOnDrive(ids, driveTree) } }
             busyText = null
             val ok = safe.getOrElse {
@@ -410,20 +413,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Before anything is deleted from the phone, every photo is checked again, one by one:
+     * the copy must still be on the drive with the recorded size, and the SHA-256 fingerprint
+     * of the copy AND of the phone's photo must both equal the fingerprint recorded at backup
+     * time. Photos that fail any check are simply left on the phone.
+     */
     private fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> {
-        val idSet = ids.toSet()
         val byId = photos.associateBy { it.id }
         if (!drive.isReachable(t)) throw IllegalStateException("drive not connected")
         val index = BackupIndex(ctx, drive, t).load()
         val rootId = drive.treeRootId(t)
         val dirCache = HashMap<String, String>()
         val listings = HashMap<String, Map<String, DocEntry>>()
-        return idSet.filter { id ->
-            val p = byId[id] ?: return@filter false
-            val rec = index[p.key] ?: return@filter false
-            val folder = drive.resolvePath(t, rootId, rec.dest.substringBeforeLast('/', ""), false, dirCache) ?: return@filter false
-            val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
-            files[rec.dest.substringAfterLast('/').lowercase()]?.size == p.size
+        val resolver = ctx.contentResolver
+        val unique = ids.distinct()
+        return unique.filterIndexed { i, id ->
+            busyText = "Checking fingerprints: photo ${i + 1} of ${unique.size}…"
+            runCatching {
+                val p = byId[id] ?: return@runCatching false
+                val rec = index[p.key] ?: return@runCatching false
+                val folder = drive.resolvePath(t, rootId, rec.dest.substringBeforeLast('/', ""), false, dirCache)
+                    ?: return@runCatching false
+                val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
+                val copy = files[rec.dest.substringAfterLast('/').lowercase()] ?: return@runCatching false
+                if (copy.size != rec.size) return@runCatching false
+                val driveSha = resolver.openInputStream(copy.uri)?.use { Verification.sha256(it) }
+                val phoneSha = resolver.openInputStream(GalleryRepository.originalUri(ctx, id))?.use { Verification.sha256(it) }
+                Verification.isVerifiedCopy(rec.sha256, rec.size, phoneSha, driveSha, copy.size)
+            }.getOrDefault(false)
         }
     }
 

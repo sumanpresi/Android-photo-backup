@@ -89,11 +89,18 @@ class PhotoEditor(private val context: Context, private val drive: DriveReposito
         const val MAX_OUTPUT_SIDE = 6144
 
         /** Converts a crop rectangle given on the rotated picture back to the unrotated picture. */
-        fun toSourceRect(r: RectF, rotation: Int): RectF = when (((rotation % 360) + 360) % 360) {
-            90 -> RectF(r.top, 1f - r.right, r.bottom, 1f - r.left)
-            180 -> RectF(1f - r.right, 1f - r.bottom, 1f - r.left, 1f - r.top)
-            270 -> RectF(1f - r.bottom, r.left, 1f - r.top, r.right)
-            else -> RectF(r)
+        fun toSourceRect(r: RectF, rotation: Int): RectF =
+            toSourceRect(floatArrayOf(r.left, r.top, r.right, r.bottom), rotation).let { RectF(it[0], it[1], it[2], it[3]) }
+
+        /** Same as above on plain numbers [left, top, right, bottom] (fractions 0..1). */
+        fun toSourceRect(r: FloatArray, rotation: Int): FloatArray {
+            val (l, t, rt, b) = r.toList()
+            return when (((rotation % 360) + 360) % 360) {
+                90 -> floatArrayOf(t, 1f - rt, b, 1f - l)
+                180 -> floatArrayOf(1f - rt, 1f - b, 1f - l, 1f - t)
+                270 -> floatArrayOf(1f - b, l, 1f - t, rt)
+                else -> r.copyOf()
+            }
         }
 
         private val TAGS = listOf(

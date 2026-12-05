@@ -25,6 +25,8 @@ import com.sumanpresi.photobackup.R
 import com.sumanpresi.photobackup.data.BackupIndex
 import com.sumanpresi.photobackup.data.DocEntry
 import com.sumanpresi.photobackup.data.DriveRepository
+import com.sumanpresi.photobackup.data.GalleryRepository
+import com.sumanpresi.photobackup.data.Verification
 import com.sumanpresi.photobackup.data.backupKey
 import com.sumanpresi.photobackup.data.uniqueName
 import com.sumanpresi.photobackup.util.formatBytes
@@ -114,14 +116,27 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 publish(p)
                 val key = backupKey(item.relativePath, item.name, item.size)
 
-                // Fast path: the drive's own record says it is there, and the file is still present.
+                // The drive's own record says this photo was backed up before. Skip it ONLY if the
+                // copy is still there with the recorded size AND both the copy and the phone's
+                // photo still have the recorded SHA-256 fingerprint. Otherwise copy it again.
                 val rec = known[key]
                 if (rec != null) {
                     val dir = rec.dest.substringBeforeLast('/', "")
                     val name = rec.dest.substringAfterLast('/')
                     val folderId = runCatching { drive.resolvePath(job.tree, rootId, dir, false, rootDirs) }.getOrNull()
                     val onDrive = folderId?.let { listing(it)[name.lowercase()] }
-                    if (onDrive != null && onDrive.size == rec.size) {
+                    val verified = onDrive != null && onDrive.size == rec.size && runCatching {
+                        p = p.copy(currentName = "Checking ${item.name}")
+                        publish(p)
+                        Verification.isVerifiedCopy(
+                            recordSha = rec.sha256,
+                            recordSize = rec.size,
+                            phoneSha = sha256(sourceUri(item.id), source = true),
+                            driveSha = sha256(onDrive.uri, source = false),
+                            driveSize = onDrive.size,
+                        )
+                    }.getOrElse { if (it is CancellationException) throw it else false }
+                    if (verified) {
                         store.markDone(DoneEntry(item.id, ItemStatus.ALREADY_ON_DRIVE, rec.dest, ""))
                         p = p.count(ItemStatus.ALREADY_ON_DRIVE).advance(item.size)
                         continue
@@ -275,12 +290,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * The photo exactly as stored. With "media location" permission Android gives the original
      * bytes including GPS coordinates; without it Android would silently strip the location.
      */
-    private fun sourceUri(id: Long): Uri {
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), id)
-        val canOriginal = ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        return if (canOriginal) MediaStore.setRequireOriginal(uri) else uri
-    }
+    private fun sourceUri(id: Long): Uri = GalleryRepository.originalUri(applicationContext, id)
 
     private suspend fun sha256(uri: Uri, source: Boolean): String {
         val md = MessageDigest.getInstance("SHA-256")

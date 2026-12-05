@@ -15,7 +15,39 @@ Google Photos is never opened or changed. The app reads the photo files stored o
 
 A new APK is built automatically each time the code on `main` changes. To update, repeat steps 1 to 4. It installs over the old version and keeps your settings.
 
-> Can't see a release yet? Releases appear after the first change is merged into `main`. Until then, open the repository's **Actions** tab, click the newest green run, and download **photo-backup-apk** under *Artifacts* (it's a zip, so unpack it first; you need to be signed in to GitHub).
+> **If you installed an early version (before your signing key was set up):** that one was signed with the public test key. Uninstall it once, then install the new one. Android refuses to replace an app that is signed with a different key. Your backups on the drive are not affected.
+
+The Releases page only gets the app once your private signing key is set up (next section). Every build also makes a **test version** ("photo-backup (test)", signed with the public debug key) under *Actions → the run → Artifacts*. It is for testing only; don't rely on it day to day.
+
+## Your signing key (one-time setup)
+
+Android only installs updates that are signed with the same key, and only you should have that key. It is **never** stored in this repository. GitHub keeps it as encrypted *secrets* that only the build can use.
+
+**1. Make the key (on a computer).** You need Java's free `keytool`. If you don't have it, install "Temurin JDK" from <https://adoptium.net>. Then open a terminal (Mac: *Terminal*; Windows: *PowerShell*) and run:
+
+```
+keytool -genkeypair -v -keystore photo-backup-release.keystore -alias photobackup -keyalg RSA -keysize 4096 -validity 36500
+```
+
+It asks for a password (choose a strong one and write it down) and your name; the other questions can be left empty. Keep `photo-backup-release.keystore` and the password somewhere safe, such as a password manager or a USB stick in a drawer. **If you lose them, future versions can't be installed as updates.** You would have to uninstall and reinstall the app; your backups on the drive are not affected.
+
+**2. Turn the key into text** (copies it to the clipboard):
+
+* Mac: `base64 -i photo-backup-release.keystore | pbcopy`
+* Windows: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\photo-backup-release.keystore")) | Set-Clipboard`
+
+**3. Add four secrets on GitHub.** Open <https://github.com/sumanpresi/Android-photo-backup/settings/secrets/actions> → **New repository secret**, once for each:
+
+| Name | Value |
+|---|---|
+| `SIGNING_KEYSTORE_BASE64` | paste the text from step 2 |
+| `SIGNING_STORE_PASSWORD` | the password you chose |
+| `SIGNING_KEY_ALIAS` | `photobackup` |
+| `SIGNING_KEY_PASSWORD` | the same password again |
+
+**4. Build.** Open the **Actions** tab → *Build photo-backup APK* → **Run workflow** (branch `main`). After about 5 minutes the signed app appears on the Releases page. Once it's there, you can delete the key's text from your clipboard and from any files you put it in.
+
+The build checks that the published app is signed with your key and is not debuggable, and it refuses to publish otherwise.
 
 ## How to use it
 
@@ -28,7 +60,7 @@ A new APK is built automatically each time the code on `main` changes. To update
 | Choose folder | Browse the drive's folders and files, open subfolders, or create a new folder, then tap **OK – back up here**. |
 | Copying | A progress screen and a notification. You can use other apps or turn the screen off and the copy keeps going. |
 | After the backup | The app asks whether to delete the backed-up photos from the phone: **Move to Trash** (recoverable for 30 days), **Delete permanently**, or **No**. Android asks you to confirm once more. |
-| Next time | If the drive already holds some of the photos, a popup tells you how many and copies only the new ones. |
+| Next time | If the drive already holds some of the photos, a popup tells you how many. Each one is skipped only after its SHA-256 fingerprint is checked on the drive and on the phone; anything that doesn't match is copied again. |
 | Browse | Home → drive → **Browse**. A photo grid that scrolls smoothly, a full-screen viewer (swipe, pinch to zoom, details with GPS position), and **Edit** to rotate or crop. Edits are saved as a new `_edited.jpg` copy, so the original is never changed. |
 | Eject | Home → **Eject drive**. See the note on ejecting below. |
 
@@ -47,7 +79,9 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 * The original bytes are copied, including the GPS location (Android removes it unless the app has the "location in photos" permission).
 * Progress is saved after every photo. If the drive is unplugged, the drive fills up, the phone restarts or you tap Stop, the backup pauses. **Resume** continues from where it stopped and never copies a photo twice.
 * A record of every verified photo is kept on the drive itself in `.photo-backup/index.jsonl`. That is how the app recognises earlier backups after the drive is ejected and plugged in again, even on another phone or after reinstalling the app.
-* Photos are only removed from the phone when you choose to. Even then, the app first checks again that each copy is still on the drive with the right size, and Android shows its own confirmation.
+* A photo is skipped as "already backed up" only after its SHA-256 fingerprint is re-checked on the drive **and** on the phone against the recorded one. Matching name and size alone is never enough.
+* Photos are only removed from the phone when you choose to, and only the selected photos whose copies were verified. Right before deleting, the app re-checks every photo the same way: the copy must still be on the drive with the recorded size, and both fingerprints must match. Anything that fails stays on the phone. Then Android shows its own confirmation.
+* Before trusting the app with irreplaceable photos, run through the [hardware test checklist](docs/TESTING.md) once on your phone and drive.
 
 ## Limitations
 
@@ -65,5 +99,6 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 * `data/BackupIndex.kt`: the on-drive record
 * `ui/`: screens. `LocalWide` switches the layout between the cover screen and the inner screen.
 * Build: `./gradlew assembleDebug`. CI: `.github/workflows/android-build.yml`.
-* `app/debug.keystore` is the standard public Android debug key (password `android`). It's committed on purpose so that each CI build installs as an update over the previous one. It is not a secret.
+* `app/debug.keystore` is the standard public Android debug key (password `android`). It signs **test builds only** (`com.sumanpresi.photobackup.debug`, shown as "photo-backup (test)"). The release build is signed with the private key from GitHub secrets (`SIGNING_*` environment variables, see `app/build.gradle.kts`) and is not debuggable.
+* Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, on-drive index format and damaged lines, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
 * `web/` + `vercel.json`: the browser simulator from the original upload. It isn't needed for the app. Vercel can only host web pages, not install Android apps, so it's optional. You could use it as a landing page that links to the APK.
