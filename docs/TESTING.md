@@ -15,6 +15,7 @@ Before you start, copy the test album somewhere else as well (for example to a c
 - [ ] **Full drive:** use a nearly full stick. The app should warn before starting or pause with "drive is full". Nothing half-written should remain (hidden `.pbtmp-…` files are cleaned up on the next run).
 - [ ] **Fold/unfold and switch apps** during a backup. It keeps going, and the notification shows progress.
 - [ ] **Restart the phone** during a backup. Open the app → "Unfinished backup" → Resume completes it.
+- [ ] **Failed photos:** make one photo fail (for example, unplug and replug the drive quickly mid-copy, or use a stick that is write-protected for one folder). The finished screen lists it with a reason; **Try again (1)** copies only that photo, and the count of copied photos does not double.
 - [ ] **Take away the permission** (Settings → Apps → photo-backup → Permissions → Photos → Don't allow) while it runs, then allow again. The app must not delete anything, and Resume finishes the backup.
 
 ## Drive formats

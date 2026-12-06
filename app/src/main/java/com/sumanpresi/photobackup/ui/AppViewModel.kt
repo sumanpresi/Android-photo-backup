@@ -456,6 +456,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun stopBackup() { BackupWorker.stop(ctx) }
 
+    /** The photos that could not be copied in the current backup, with reasons (for the progress screen). */
+    var failures by mutableStateOf<List<com.sumanpresi.photobackup.backup.Failure>>(emptyList())
+        private set
+
+    fun loadFailures() {
+        viewModelScope.launch { failures = withContext(Dispatchers.IO) { jobs.failures() } }
+    }
+
+    /** Tries again only the photos that failed; the ones already copied are not copied again. */
+    fun retryFailed() {
+        viewModelScope.launch {
+            val n = withContext(Dispatchers.IO) { jobs.reopenForRetry() }
+            if (n == 0) { failures = emptyList(); return@launch }
+            log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Trying again: $n photo${if (n == 1) "" else "s"} that could not be copied")
+            failures = emptyList()
+            resume()
+        }
+    }
+
     fun discardUnfinished() { jobs.clear(); unfinished = null; BackupBus.update(com.sumanpresi.photobackup.backup.BackupProgress()) }
 
     fun refreshJobState() {
