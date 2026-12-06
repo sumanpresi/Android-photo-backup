@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest photo-backup.apk \
-            --title "photo-backup – latest" \
+            --title "Photo Backup – latest" \
             --notes "Download photo-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
 
       - name: Remind that the signing key is missing
