@@ -195,7 +195,7 @@ private fun NavRail(vm: AppViewModel) {
             Box(
                 Modifier.padding(top = 12.dp, bottom = 20.dp).size(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Primary),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.SaveAlt, "photo-backup", tint = Color.White, modifier = Modifier.size(26.dp)) }
+            ) { Icon(Icons.Filled.SaveAlt, "Photo Backup", tint = Color.White, modifier = Modifier.size(26.dp)) }
         },
     ) {
         navItems.forEach { item ->
