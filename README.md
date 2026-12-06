@@ -59,6 +59,7 @@ The build checks that the published app is signed with your key and is not debug
 | First time per drive | Android shows the drive. Tap **Use this folder**, then **Allow**. |
 | Choose folder | Browse the drive's folders and files, open subfolders, or create a new folder, then tap **OK – back up here**. |
 | Copying | A progress screen and a notification. You can use other apps or turn the screen off and the copy keeps going. |
+| If some photos fail | The finished screen lists each photo that could not be copied (it stays on the phone) with the reason in plain words, and **Try again (N)** copies only those photos again. |
 | After the backup | The app asks whether to delete the backed-up photos from the phone: **Move to Trash** (recoverable for 30 days), **Delete permanently**, or **No**. Android asks you to confirm once more. |
 | Next time | If the drive already holds some of the photos, a popup tells you how many. Each one is skipped only after its SHA-256 fingerprint is checked on the drive and on the phone; anything that doesn't match is copied again. |
 | Browse | External Storage tab → **Browse**. A photo grid that scrolls smoothly, a full-screen viewer (swipe, pinch to zoom, details with GPS position), and **Edit** to rotate or crop. Edits are saved as a new `_edited.jpg` copy, so the original is never changed. |

@@ -32,6 +32,30 @@ enum class ItemStatus { COPIED, ALREADY_ON_DRIVE, SOURCE_MISSING, FAILED }
 
 data class DoneEntry(val id: Long, val status: ItemStatus, val dest: String, val note: String)
 
+/** A photo that could not be copied, and why (in plain words). */
+data class Failure(val id: Long, val album: String, val name: String, val reason: String)
+
+/**
+ * The photos of a job whose last attempt failed, in the job's order. A photo that failed and was
+ * copied later (a resume or Try again) is not listed: the latest entry for each photo counts.
+ */
+fun failuresOf(items: List<JobItem>, done: Map<Long, DoneEntry>): List<Failure> =
+    items.mapNotNull { item ->
+        val d = done[item.id]
+        if (d?.status != ItemStatus.FAILED) null
+        else Failure(item.id, item.relativePath.trimEnd('/'), item.name, plainReason(d.note))
+    }
+
+/** Short, readable reasons for the usual failures; anything else is shown as Android gave it. */
+fun plainReason(note: String): String = when {
+    note.isBlank() -> "Unknown error"
+    note.contains("Checksum", ignoreCase = true) -> "The copy on the drive did not match the photo (checked 3 times)"
+    note.contains("Size on drive", ignoreCase = true) -> "The copy on the drive was incomplete (checked 3 times)"
+    note.contains("EACCES", ignoreCase = true) || note.contains("Permission", ignoreCase = true) -> "No permission to read the photo or write to the drive"
+    note.contains("EIO", ignoreCase = true) -> "Read or write error (the drive or card may be failing)"
+    else -> note.take(160)
+}
+
 /**
  * Stores the current job in the app's private folder:
  *  - job.tsv   : what to copy and where
@@ -103,6 +127,20 @@ class BackupJobStore(context: Context) {
     }
 
     fun markComplete() { completeFile.writeText(System.currentTimeMillis().toString()) }
+
+    /**
+     * Opens a finished job again so the photos that failed are tried once more (the others are
+     * done and are skipped). Returns how many will be tried.
+     */
+    fun reopenForRetry(): Int {
+        val job = load() ?: return 0
+        val n = failuresOf(job.items, done()).size
+        if (n > 0) completeFile.delete()
+        return n
+    }
+
+    /** The photos of the current job that could not be copied, with the reason. */
+    fun failures(): List<Failure> = load()?.let { failuresOf(it.items, done()) } ?: emptyList()
     fun isComplete(): Boolean = completeFile.exists()
 
     /** True if a job was started but did not finish (drive unplugged, phone restarted, cancelled...). */
