@@ -43,3 +43,15 @@ Before you start, copy the test album somewhere else as well (for example to a c
 - [ ] Repeat as FAT32. The drive also opens on a Windows PC or Mac.
 - [ ] Full format (Quick Format unticked) shows progress; "Stop wiping" ends early and the drive still works.
 - [ ] Back up a few photos to the freshly formatted drive and check them in Browse.
+
+## Photo viewers and selection mode
+
+1. Gallery opens in normal mode: tap a photo → the full-screen viewer opens. Swipe or use the arrows; check the filmstrip follows.
+2. Zoom pill: `−` / `+` step the zoom, `Reset` returns to 100%. Pinch and double-tap also zoom; while zoomed, drag moves the photo instead of swiping.
+3. Play (▶) starts a 3-second slideshow; tap again to pause.
+4. Info (ⓘ) shows Photo Details: file name, gallery path, date, size and resolution, camera, GPS (Open in Maps), SHA-256 and backup status.
+5. Edit opens Samsung Gallery's editor (or a chooser). Select for Backup ticks the photo. Delete warns if it is not backed up, then Android asks to confirm moving it to Trash.
+6. Pop-Up View (in the viewer, or the small button on each tile) opens the floating viewer over the gallery. Drag it by its title bar; try ‹ ›, 1x/2x/3x, heart, Opacity, enlarge, full screen and ✕. Back closes it.
+7. Hearts: tap on a tile or in a viewer; the Favourites chip filters to them. Favourites are kept by this app only.
+8. Selection Options (or long-press a photo) switches to selection mode: album tick boxes and month dots appear, tapping ticks photos, and the header shows "N selected", Select All, Clear, Done Selecting and Back Up Selected. Back leaves selection mode.
+9. The strip under the title shows "Samsung Gallery Only • Google Photos Untouched", the number of USB drives and the battery %.

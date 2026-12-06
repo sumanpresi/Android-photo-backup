@@ -42,6 +42,8 @@ sealed interface Screen {
     data class Browse(val forBackup: Boolean) : Screen
     data object Progress : Screen
     data class Viewer(val startIndex: Int) : Screen
+    /** Full-screen viewer for photos on the phone (the gallery list in [AppViewModel.viewerList]). */
+    data class PhotoViewer(val startIndex: Int) : Screen
     data class Editor(val entry: DocEntry) : Screen
 }
 
@@ -95,6 +97,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var backedUpKeys by mutableStateOf<Set<String>>(emptySet()); private set
     /** Gallery view: dense square thumbnails (true) or cards with file details (false). */
     var denseGrid by mutableStateOf(true)
+
+    // ---- gallery modes, favourites, viewers ----
+    /** Normal mode: tapping a photo opens it. Selection mode: tapping ticks it for backup. */
+    var selectionMode by mutableStateOf(false)
+    /** Show only favourite photos in the grid. */
+    var showFavorites by mutableStateOf(false)
+    private val prefs = app.getSharedPreferences("gallery", android.content.Context.MODE_PRIVATE)
+    /** Favourite photos (by backup key), kept by this app; Samsung Gallery's own favourites are not changed. */
+    var favorites by mutableStateOf<Set<String>>(prefs.getStringSet("favorites", emptySet())!!.toSet()); private set
+    var viewerList by mutableStateOf<List<LocalPhoto>>(emptyList()); private set
+    var popupList by mutableStateOf<List<LocalPhoto>>(emptyList()); private set
+    var popupIndex by mutableStateOf(-1)
+    private var singleDelete: Long? = null
     /** Drive whose folders are shown inside the External Storage tab (inner screen). */
     var openDriveUuid by mutableStateOf<String?>(null); private set
     var tree by mutableStateOf<Uri?>(null); private set
@@ -202,6 +217,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (todo.isEmpty()) { dialog = Dialog.Message("All backed up", "Every photo on this phone is already on a connected drive."); return }
         selected = todo.map { it.id }.toSet()
         dialog = Dialog.ConfirmBackup
+    }
+
+    fun toggleFavorite(p: LocalPhoto) {
+        favorites = if (p.key in favorites) favorites - p.key else favorites + p.key
+        prefs.edit().putStringSet("favorites", favorites).apply()
+    }
+
+    fun openPhoto(list: List<LocalPhoto>, index: Int) {
+        viewerList = list
+        push(Screen.PhotoViewer(index))
+    }
+
+    fun openPopup(list: List<LocalPhoto>, index: Int) { popupList = list; popupIndex = index }
+    fun closePopup() { popupIndex = -1 }
+
+    /** Long-press or "Select": switch the grid to ticking photos for backup. */
+    fun startSelecting(first: LocalPhoto? = null) {
+        selectionMode = true
+        if (first != null) selected = selected + first.id
+    }
+    fun doneSelecting() { selectionMode = false }
+
+    /** Move one photo to the phone's Trash (Android asks to confirm; restorable for 30 days). */
+    fun trashOne(p: LocalPhoto) {
+        singleDelete = p.id
+        launchDelete = gallery.deleteOrTrashRequest(listOf(p.id), permanently = false).intentSender
+    }
+
+    /** Edit in Samsung Gallery's editor if present, otherwise let the user choose an editor. */
+    fun editIntents(p: LocalPhoto): List<Intent> {
+        val base = Intent(Intent.ACTION_EDIT).setDataAndType(p.uri, p.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        return listOf(Intent(base).setPackage("com.sec.android.gallery3d"), Intent.createChooser(base, "Edit with"))
     }
 
     fun setSelected(ids: Collection<Long>, on: Boolean) {
@@ -504,6 +552,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onDeleteResult(ok: Boolean) {
         launchDelete = null
+        val one = singleDelete
+        if (one != null) {
+            singleDelete = null
+            if (ok) {
+                log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Moved 1 photo to the phone's Trash")
+                viewerList = viewerList.filter { it.id != one }
+                popupList = popupList.filter { it.id != one }
+                selected = selected - one
+                rescan()
+            }
+            return
+        }
         log(
             if (ok) com.sumanpresi.photobackup.data.ActivityLog.Level.OK else com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
             if (ok) "Verified photos removed from the phone" else "Removing photos from the phone was cancelled",

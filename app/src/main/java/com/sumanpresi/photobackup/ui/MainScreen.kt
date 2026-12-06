@@ -1,6 +1,18 @@
 package com.sumanpresi.photobackup.ui
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PictureInPicture
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.GridView
@@ -111,6 +123,9 @@ fun MainScreen(vm: AppViewModel, onAllowAll: () -> Unit) {
     val bottomBars: @Composable () -> Unit = {
         if (vm.tab == Tab.Gallery && vm.selected.isNotEmpty()) SelectionBar(vm) else RunningBar(vm)
     }
+    BackHandler(enabled = vm.selectionMode && vm.popupIndex < 0) { vm.doneSelecting() }
+    BackHandler(enabled = vm.popupIndex >= 0) { vm.closePopup() }
+    Box(Modifier.fillMaxSize()) {
     if (wide) {
         Row(Modifier.fillMaxSize().background(Palette.Bg)) {
             NavRail(vm)
@@ -130,6 +145,8 @@ fun MainScreen(vm: AppViewModel, onAllowAll: () -> Unit) {
             BottomNav(vm)
         }
     }
+    FloatingViewer(vm)
+    }
 }
 
 private data class NavItem(val tab: Tab, val label: String, val icon: ImageVector)
@@ -137,7 +154,7 @@ private data class NavItem(val tab: Tab, val label: String, val icon: ImageVecto
 private val navItems = listOf(
     NavItem(Tab.Gallery, "Gallery", Icons.Filled.PhotoLibrary),
     NavItem(Tab.Storage, "Drives", Icons.Filled.Usb),
-    NavItem(Tab.Integrity, "Safety", Icons.Filled.VerifiedUser),
+    NavItem(Tab.Integrity, "Integrity", Icons.Filled.VerifiedUser),
 )
 
 private fun AppViewModel.badgeFor(t: Tab): Int? = when (t) {
@@ -219,13 +236,14 @@ private fun count(n: Int): String = "%,d".format(n)
 @Composable
 private fun TopBar(vm: AppViewModel) {
     val wide = LocalWide.current
+    Column(Modifier.fillMaxWidth().background(Palette.Bg).statusBarsPadding()) {
     Row(
-        Modifier.fillMaxWidth().background(Palette.Bg).statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                when (vm.tab) { Tab.Gallery -> "Gallery"; Tab.Storage -> "Drives"; Tab.Integrity -> "Safety & log" },
+                when (vm.tab) { Tab.Gallery -> "Gallery"; Tab.Storage -> "Drives"; Tab.Integrity -> "Integrity & Logs" },
                 color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 24.sp, maxLines = 1,
             )
             Text(
@@ -238,6 +256,46 @@ private fun TopBar(vm: AppViewModel) {
             Spacer(Modifier.width(4.dp))
             IconOnly(Icons.Filled.Refresh, "Refresh") { vm.refreshDrives(); vm.rescan() }
         }
+    }
+    StatusStrip(vm)
+    }
+}
+
+/** Always-visible promises and status: Samsung Gallery only, Google Photos untouched, drives, battery. */
+@Composable
+private fun StatusStrip(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val battery by produceState(-1) {
+        val bm = ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+        while (true) {
+            value = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StripPill(Icons.Filled.Shield, "Samsung Gallery Only • Google Photos Untouched", Palette.Green, Palette.GreenBg)
+        val n = vm.drives.size
+        StripPill(Icons.Filled.Usb, if (n == 1) "1 USB Drive" else "$n USB Drives", if (n > 0) Palette.Accent else Palette.TextDim, Palette.Card)
+        if (battery in 0..100) {
+            StripPill(Icons.Filled.BatteryStd, "$battery%", if (battery <= 15) Palette.Red else Palette.Text, Palette.Card)
+        }
+    }
+}
+
+@Composable
+private fun StripPill(icon: ImageVector, text: String, color: Color, bg: Color) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -275,7 +333,8 @@ private fun IconOnly(icon: ImageVector, desc: String, onClick: () -> Unit) {
 @Composable
 private fun GalleryTab(vm: AppViewModel, wide: Boolean, onAllowAll: () -> Unit) {
     val album = vm.albums.firstOrNull { it.relativePath == vm.albumFilter }
-    val shown = album?.photos ?: vm.photos
+    val base = album?.photos ?: vm.photos
+    val shown = if (vm.showFavorites) base.filter { it.key in vm.favorites } else base
     if (wide) {
         Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.width(320.dp).fillMaxHeight(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp)) {
@@ -490,7 +549,7 @@ private fun LibraryRow(album: Album?, vm: AppViewModel) {
                 color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (album != null) {
+        if (album != null && vm.selectionMode) {
             val st = album.state(vm.selected)
             TriStateCheckbox(
                 st, onClick = { vm.setAlbumSelected(album, st != ToggleableState.On) },
@@ -522,6 +581,8 @@ private fun PhotoGrid(
     val groups = androidx.compose.runtime.remember(shown) {
         shown.sortedByDescending { it.dateTaken }.groupBy { monthOf(it) }.toList()
     }
+    val ordered = androidx.compose.runtime.remember(groups) { groups.flatMap { it.second } }
+    val position = androidx.compose.runtime.remember(ordered) { ordered.withIndex().associate { it.value.id to it.index } }
     LazyVerticalGrid(
         columns = GridCells.Fixed(cols),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 24.dp),
@@ -531,25 +592,7 @@ private fun PhotoGrid(
     ) {
         header()
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(Modifier.padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        album?.relativePath?.substringAfterLast('/') ?: "All photos",
-                        color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${count(shown.size)} photos • ${formatBytes(shown.sumOf { it.size })}",
-                        color = Palette.TextDim, fontSize = 12.sp, maxLines = 1,
-                    )
-                }
-                if (album != null) {
-                    val all = album.photos.all { it.id in vm.selected }
-                    TextButton(onClick = { vm.setAlbumSelected(album, !all) }) { Text(if (all) "Clear" else "Select all", color = Palette.Accent) }
-                }
-                IconOnly(if (dense) Icons.Filled.ViewAgenda else Icons.Filled.GridView, if (dense) "Show details" else "Show grid") {
-                    vm.denseGrid = !vm.denseGrid
-                }
-            }
+            if (vm.selectionMode) SelectionHeader(vm, shown) else GridHeader(vm, album, shown, dense)
         }
         groups.forEach { (month, list) ->
             item(span = { GridItemSpan(maxLineSpan) }, key = "m:$month", contentType = "month") {
@@ -557,14 +600,24 @@ private fun PhotoGrid(
                 Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(month, Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     Text(count(list.size), color = Palette.TextDim, fontSize = 12.sp)
-                    Spacer(Modifier.width(10.dp))
-                    SelectDot(all) { vm.setSelected(list.map { it.id }, !all) }
+                    if (vm.selectionMode) {
+                        Spacer(Modifier.width(10.dp))
+                        SelectDot(all) { vm.setSelected(list.map { it.id }, !all) }
+                    }
                 }
             }
             items(list, key = { it.id }, contentType = { if (dense) "tile" else "card" }) { p ->
                 val sel = p.id in vm.selected
                 val saved = p.key in vm.backedUpKeys
-                if (dense) PhotoTile(p, sel, saved) { vm.toggle(p.id) } else PhotoCard(p, sel, saved) { vm.toggle(p.id) }
+                val act = TileActions(
+                    selecting = vm.selectionMode,
+                    favorite = p.key in vm.favorites,
+                    onClick = { if (vm.selectionMode) vm.toggle(p.id) else vm.openPhoto(ordered, position[p.id] ?: 0) },
+                    onLongClick = { if (!vm.selectionMode) vm.startSelecting(p) else vm.toggle(p.id) },
+                    onPopup = { vm.openPopup(ordered, position[p.id] ?: 0) },
+                    onFavorite = { vm.toggleFavorite(p) },
+                )
+                if (dense) PhotoTile(p, sel, saved, act) else PhotoCard(p, sel, saved, act)
             }
         }
     }
@@ -579,21 +632,66 @@ private fun SelectDot(on: Boolean, onClick: () -> Unit) {
     ) { if (on) Icon(Icons.Filled.Check, "Selected", tint = Color.White, modifier = Modifier.size(17.dp)) }
 }
 
-/** Dense square thumbnail: tap to select. Green badge = already on a connected drive. */
+class TileActions(
+    val selecting: Boolean,
+    val favorite: Boolean,
+    val onClick: () -> Unit,
+    val onLongClick: () -> Unit,
+    val onPopup: () -> Unit,
+    val onFavorite: () -> Unit,
+)
+
+private val Pink = Color(0xFFF472B6)
+
+/** Small round button drawn over a thumbnail (pop-up, favourite). */
 @Composable
-private fun PhotoTile(p: LocalPhoto, selected: Boolean, saved: Boolean, onClick: () -> Unit) {
-    val pad by androidx.compose.animation.core.animateDpAsState(if (selected) 8.dp else 0.dp, label = "sel")
-    Box(Modifier.aspectRatio(1f).background(if (selected) Color(0xFF15233F) else Color.Transparent).clickable(onClick = onClick)) {
+private fun OverlayButton(icon: ImageVector, desc: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0x80000000)), contentAlignment = Alignment.Center) {
+            Icon(icon, desc, tint = tint, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
+/**
+ * Dense square thumbnail. Normal mode: tap opens the viewer, long-press starts selecting, the
+ * corner buttons open the pop-up viewer and mark a favourite. Selection mode: tap ticks.
+ * Green badge = already on a connected drive.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PhotoTile(p: LocalPhoto, selected: Boolean, saved: Boolean, a: TileActions) {
+    val pad by androidx.compose.animation.core.animateDpAsState(if (selected && a.selecting) 8.dp else 0.dp, label = "sel")
+    Box(
+        Modifier.aspectRatio(1f).background(if (selected && a.selecting) Color(0xFF15233F) else Color.Transparent)
+            .combinedClickable(onClick = a.onClick, onLongClick = a.onLongClick),
+    ) {
         AsyncImage(
             Thumb(p.uri, 256), p.name, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(if (selected) 10.dp else 2.dp)),
+            modifier = Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(if (selected && a.selecting) 10.dp else 2.dp)),
         )
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).clip(CircleShape)
-                .background(if (selected) Palette.Primary else Color(0x55000000))
-                .border(1.5.dp, if (selected) Palette.Primary else Color.White.copy(alpha = 0.85f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
+        if (a.selecting) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).clip(CircleShape)
+                    .background(if (selected) Palette.Primary else Color(0x55000000))
+                    .border(1.5.dp, if (selected) Palette.Primary else Color.White.copy(alpha = 0.85f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
+            if (a.favorite) Icon(Icons.Filled.Favorite, "Favourite", tint = Pink, modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(16.dp))
+        } else {
+            OverlayButton(Icons.Filled.PictureInPicture, "Open in pop-up", Color.White, Modifier.align(Alignment.TopEnd), a.onPopup)
+            OverlayButton(
+                if (a.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favourite",
+                if (a.favorite) Pink else Color.White, Modifier.align(Alignment.TopStart), a.onFavorite,
+            )
+            if (selected) Box(
+                Modifier.align(Alignment.BottomEnd).padding(5.dp).size(18.dp).clip(CircleShape).background(Palette.Primary),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Check, "Selected", tint = Color.White, modifier = Modifier.size(12.dp)) }
+        }
         if (saved) SavedBadge(Modifier.align(Alignment.BottomStart).padding(5.dp))
     }
 }
@@ -606,16 +704,26 @@ private fun SavedBadge(modifier: Modifier) {
 }
 
 /** Details view: picture, file name, album folder and size. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, onClick: () -> Unit) {
+private fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, a: TileActions) {
+    val hi = selected && a.selecting
     Column(
         Modifier.clip(Round).background(Palette.Card)
-            .border(if (selected) 2.dp else 1.dp, if (selected) Palette.Primary else Palette.Border, Round)
-            .clickable(onClick = onClick),
+            .border(if (hi) 2.dp else 1.dp, if (hi) Palette.Primary else Palette.Border, Round)
+            .combinedClickable(onClick = a.onClick, onLongClick = a.onLongClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
             AsyncImage(Thumb(p.uri, 400), p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { SelectDot(selected, onClick) }
+            if (a.selecting) {
+                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { SelectDot(selected, a.onClick) }
+            } else {
+                OverlayButton(Icons.Filled.PictureInPicture, "Open in pop-up", Color.White, Modifier.align(Alignment.TopEnd).padding(4.dp), a.onPopup)
+            }
+            OverlayButton(
+                if (a.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favourite",
+                if (a.favorite) Pink else Color.White, Modifier.align(Alignment.TopStart).padding(4.dp), a.onFavorite,
+            )
             if (saved) SavedBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -625,6 +733,89 @@ private fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, onClick:
                 Text(formatBytes(p.size), color = Palette.TextDim, fontSize = 11.sp, maxLines = 1)
             }
         }
+    }
+}
+
+/** Normal mode header: what is shown, how to use it, Select, Favourites and the view switch. */
+@Composable
+private fun GridHeader(vm: AppViewModel, album: Album?, shown: List<LocalPhoto>, dense: Boolean) {
+    Column(Modifier.padding(top = 10.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (if (vm.showFavorites) "Favourites • " else "") + (album?.relativePath?.substringAfterLast('/') ?: "All photos"),
+                    color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${count(shown.size)} photos • ${formatBytes(shown.sumOf { it.size })}",
+                    color = Palette.TextDim, fontSize = 12.sp, maxLines = 1,
+                )
+            }
+            IconOnly(if (dense) Icons.Filled.ViewAgenda else Icons.Filled.GridView, if (dense) "Show details" else "Show grid") {
+                vm.denseGrid = !vm.denseGrid
+            }
+        }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderChip(Icons.Filled.Checklist, "Selection Options", Palette.Accent, false) { vm.startSelecting() }
+            val favN = vm.favorites.size
+            HeaderChip(
+                if (vm.showFavorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                "Favourites" + if (favN > 0) " ($favN)" else "", Pink, vm.showFavorites,
+            ) { vm.showFavorites = !vm.showFavorites }
+        }
+        Text(
+            if (vm.showFavorites && shown.isEmpty()) "No favourites here yet. Tap the heart on any photo to add it."
+            else "Tap any photo to view it, or tap Selection Options to choose photos to back up.",
+            color = Palette.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+/** Selection mode header: count chip, Select All, Clear, Done Selecting, Back Up Selected. */
+@Composable
+private fun SelectionHeader(vm: AppViewModel, shown: List<LocalPhoto>) {
+    val n = vm.selected.size
+    Column(
+        Modifier.padding(top = 10.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF15233F)).border(1.dp, Palette.Primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp)).padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${count(n)} selected", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.Primary).padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Tap photos or tick albums to choose", Modifier.weight(1f), color = Palette.TextDim, fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val all = shown.isNotEmpty() && shown.all { it.id in vm.selected }
+            HeaderChip(Icons.Filled.SelectAll, if (all) "Unselect All" else "Select All", Palette.Accent, false) {
+                vm.setSelected(shown.map { it.id }, !all)
+            }
+            HeaderChip(Icons.Filled.Check, "Done Selecting", Palette.Text, false) { vm.doneSelecting() }
+            if (n > 0) HeaderChip(Icons.Filled.Refresh, "Clear", Palette.TextDim, false) { vm.selected = emptySet() }
+            if (n > 0) HeaderChip(Icons.Filled.Backup, "Back Up Selected", Palette.Green, true) { vm.confirmBackup() }
+        }
+    }
+}
+
+@Composable
+private fun HeaderChip(icon: ImageVector, text: String, color: Color, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (active) color.copy(alpha = 0.18f) else Palette.Card)
+            .border(1.dp, if (active) color else Palette.Border, RoundedCornerShape(50))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = if (active) color else Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -647,7 +838,7 @@ private fun SelectionBar(vm: AppViewModel) {
             onClick = { vm.confirmBackup() }, enabled = !vm.workRunning,
             shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Palette.Primary),
         ) {
-            Icon(Icons.Filled.Backup, null); Spacer(Modifier.width(8.dp)); Text("Back up", fontWeight = FontWeight.Bold)
+            Icon(Icons.Filled.Backup, null); Spacer(Modifier.width(8.dp)); Text("Back Up Selected", fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }

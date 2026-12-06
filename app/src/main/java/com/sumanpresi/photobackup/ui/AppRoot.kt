@@ -104,6 +104,7 @@ fun AppRoot(vm: AppViewModel, permissions: Array<String>) {
             is Screen.Browse -> BrowseScreen(vm, s.forBackup)
             Screen.Progress -> ProgressScreen(vm)
             is Screen.Viewer -> ViewerScreen(vm, s.startIndex)
+            is Screen.PhotoViewer -> PhotoViewerScreen(vm, s.startIndex)
             is Screen.Editor -> EditorScreen(vm, s.entry)
         }
     }
