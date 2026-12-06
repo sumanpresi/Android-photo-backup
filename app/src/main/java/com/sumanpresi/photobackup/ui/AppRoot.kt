@@ -138,7 +138,7 @@ private fun PermissionScreen(onAllow: () -> Unit) {
         ) {
             Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.padding(8.dp))
-            Text("photo-backup", style = MaterialTheme.typography.headlineMedium)
+            Text("Photo Backup", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.padding(8.dp))
             Text(
                 "To back up your photos, allow access to the photos on this phone. " +
