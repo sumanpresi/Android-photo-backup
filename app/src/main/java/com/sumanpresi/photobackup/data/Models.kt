@@ -4,7 +4,7 @@ import android.net.Uri
 import android.os.storage.StorageVolume
 import android.provider.DocumentsContract
 
-/** One photo stored on the phone, as Samsung Gallery sees it (via MediaStore). */
+/** One photo or video stored on the phone, as Samsung Gallery sees it (via MediaStore). */
 data class LocalPhoto(
     val id: Long,
     val uri: Uri,
@@ -17,9 +17,13 @@ data class LocalPhoto(
     val dateTaken: Long,
     val mime: String,
 ) {
+    val isVideo: Boolean get() = isVideoMime(mime)
+
     /** Identifies "the same photo" across backups: its folder, file name and size. */
     val key: String get() = backupKey(relativePath, name, size)
 }
+
+fun isVideoMime(mime: String): Boolean = mime.startsWith("video/", ignoreCase = true)
 
 fun backupKey(relativePath: String, name: String, size: Long): String =
     "${relativePath.trim('/')}/$name|$size"

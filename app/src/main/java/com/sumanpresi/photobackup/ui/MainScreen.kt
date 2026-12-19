@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PictureInPicture
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.BatteryStd
@@ -692,7 +693,16 @@ private fun PhotoTile(p: LocalPhoto, selected: Boolean, saved: Boolean, a: TileA
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Check, "Selected", tint = Color.White, modifier = Modifier.size(12.dp)) }
         }
+        if (p.isVideo) VideoBadge(Modifier.align(Alignment.Center), 28)
         if (saved) SavedBadge(Modifier.align(Alignment.BottomStart).padding(5.dp))
+    }
+}
+
+/** Round play mark on top of a video's thumbnail, so videos stand out from photos. */
+@Composable
+fun VideoBadge(modifier: Modifier, sizeDp: Int) {
+    Box(modifier.size(sizeDp.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size((sizeDp * 0.7f).dp))
     }
 }
 
@@ -715,6 +725,7 @@ private fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, a: TileA
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
             AsyncImage(Thumb(p.uri, 400), p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (p.isVideo) VideoBadge(Modifier.align(Alignment.Center), 40)
             if (a.selecting) {
                 Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { SelectDot(selected, a.onClick) }
             } else {

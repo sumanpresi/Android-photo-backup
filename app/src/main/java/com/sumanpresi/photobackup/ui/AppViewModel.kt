@@ -242,7 +242,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Move one photo to the phone's Trash (Android asks to confirm; restorable for 30 days). */
     fun trashOne(p: LocalPhoto) {
         singleDelete = p.id
-        launchDelete = gallery.deleteOrTrashRequest(listOf(p.id), permanently = false).intentSender
+        launchDelete = gallery.deleteOrTrashRequest(listOf(p), permanently = false).intentSender
     }
 
     /** Edit in Samsung Gallery's editor if present, otherwise let the user choose an editor. */
@@ -533,7 +533,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "${ids.size - ok.size} photo(s) could not be confirmed on the drive and will stay on your phone.",
                 )
             }
-            launchDelete = gallery.deleteOrTrashRequest(ok, permanently).intentSender
+            val byId = photos.associateBy { it.id }
+            launchDelete = gallery.deleteOrTrashRequest(ok.mapNotNull { byId[it] }, permanently).intentSender
         }
     }
 
@@ -563,7 +564,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val copy = files[rec.dest.substringAfterLast('/').lowercase()] ?: return@runCatching false
                 if (copy.size != rec.size) return@runCatching false
                 val driveSha = resolver.openInputStream(copy.uri)?.use { Verification.sha256(it) }
-                val phoneSha = resolver.openInputStream(GalleryRepository.originalUri(ctx, id))?.use { Verification.sha256(it) }
+                val phoneSha = resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) }
                 Verification.isVerifiedCopy(rec.sha256, rec.size, phoneSha, driveSha, copy.size)
             }.getOrDefault(false)
         }

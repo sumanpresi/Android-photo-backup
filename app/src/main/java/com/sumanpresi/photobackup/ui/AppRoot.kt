@@ -141,10 +141,10 @@ private fun PermissionScreen(onAllow: () -> Unit) {
             Text("Photo Backup", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.padding(8.dp))
             Text(
-                "To back up your photos, allow access to the photos on this phone. " +
+                "To back up your photos and videos, allow access to the photos and videos on this phone. " +
                     "Please also allow \"location in photos\" so the GPS position of each picture is kept in the backup, " +
                     "and notifications so you can follow the backup while using other apps.\n\n" +
-                    "The app only reads the photo files stored on your phone. It never opens or changes Google Photos.",
+                    "The app only reads the photo and video files stored on your phone. It never opens or changes Google Photos.",
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.padding(16.dp))

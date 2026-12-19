@@ -5,7 +5,9 @@ Automated tests cover the logic: fingerprint rules, the on-drive record, name cl
 Before you start, copy the test album somewhere else as well (for example to a computer), so nothing can be lost even if a test fails.
 
 ## Basic backup
-- [ ] The app shows the same number of photos as Samsung Gallery (Gallery → Pictures; videos aren't counted).
+- [ ] The app shows the same number of items as Samsung Gallery, photos and videos together. Videos have a play mark on their thumbnail.
+- [ ] Back up a few videos, including one over 4 GB on a FAT32 drive: the big one is listed as "Too big for this drive", the rest copy and verify. Tapping a video in the viewer plays it in the phone's player.
+- [ ] Android 15: start a backup that takes hours. If Android stops it at its 6-hour limit, the app shows "Backup paused" with a Resume button, and Resume continues it.
 - [ ] Select albums → pick the test album → Back up → choose the drive → make a new folder → OK.
 - [ ] On a computer, the drive has `<your folder>/<phone folder path>/` (for example `DCIM/Camera`) with all the photos, and they open.
 - [ ] A photo's details on the computer still show the GPS location.
