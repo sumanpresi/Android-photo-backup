@@ -117,10 +117,30 @@ private fun takenText(p: LocalPhoto): String =
     if (p.dateTaken <= 0) "Unknown date"
     else java.time.Instant.ofEpochMilli(p.dateTaken).atZone(java.time.ZoneId.systemDefault()).format(dayFmt)
 
-/** Photo as large as useful on screen, decoded at a sensible size to keep scrolling smooth. */
+/**
+ * Photo as large as useful on screen, decoded at a sensible size to keep scrolling smooth.
+ * A video shows Android's large preview frame instead (tap the play button to watch it).
+ */
 @Composable
-private fun bigImage(p: LocalPhoto, px: Int) =
-    ImageRequest.Builder(LocalContext.current).data(p.uri).size(px).crossfade(true).build()
+private fun bigImage(p: LocalPhoto, px: Int): Any =
+    if (p.isVideo) Thumb(p.uri, px)
+    else ImageRequest.Builder(LocalContext.current).data(p.uri).size(px).crossfade(true).build()
+
+/** Big play button over a video's preview; opens the video in the phone's own player. */
+@Composable
+private fun PlayVideoButton(p: LocalPhoto, modifier: Modifier) {
+    val ctx = LocalContext.current
+    Box(
+        modifier.size(72.dp).clip(CircleShape).background(Color(0x99000000)).clickable {
+            runCatching {
+                ctx.startActivity(
+                    Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, p.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                )
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.PlayArrow, "Play video", tint = Color.White, modifier = Modifier.size(48.dp)) }
+}
 
 /**
  * Full-screen viewer for photos on the phone: swipe or arrows, pinch / double-tap / +- zoom,
@@ -330,36 +350,39 @@ private fun BarAction(icon: ImageVector, label: String, color: Color, onClick: (
 private fun ZoomImage(p: LocalPhoto, scale: Float, offset: Offset, onChange: (Float, Offset) -> Unit) {
     val s by rememberUpdatedState(scale)
     val o by rememberUpdatedState(offset)
-    AsyncImage(
-        model = bigImage(p, 2560),
-        contentDescription = p.name,
-        contentScale = ContentScale.Fit,
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(p.id) {
-                detectTapGestures(onDoubleTap = { if (s > 1f) onChange(1f, Offset.Zero) else onChange(2.5f, Offset.Zero) })
-            }
-            .pointerInput(p.id) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.size > 1 || s > 1f) {
-                            val ns = (s * event.calculateZoom()).coerceIn(1f, 8f)
-                            val no = if (ns > 1f) {
-                                val maxX = size.width * (ns - 1) / 2
-                                val maxY = size.height * (ns - 1) / 2
-                                val t = o + event.calculatePan()
-                                Offset(t.x.coerceIn(-maxX, maxX), t.y.coerceIn(-maxY, maxY))
-                            } else Offset.Zero
-                            onChange(ns, no)
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AsyncImage(
+            model = bigImage(p, 2560),
+            contentDescription = p.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(p.id) {
+                    detectTapGestures(onDoubleTap = { if (s > 1f) onChange(1f, Offset.Zero) else onChange(2.5f, Offset.Zero) })
                 }
-            }
-            .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
-    )
+                .pointerInput(p.id) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.size > 1 || s > 1f) {
+                                val ns = (s * event.calculateZoom()).coerceIn(1f, 8f)
+                                val no = if (ns > 1f) {
+                                    val maxX = size.width * (ns - 1) / 2
+                                    val maxY = size.height * (ns - 1) / 2
+                                    val t = o + event.calculatePan()
+                                    Offset(t.x.coerceIn(-maxX, maxX), t.y.coerceIn(-maxY, maxY))
+                                } else Offset.Zero
+                                onChange(ns, no)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+        )
+        if (p.isVideo) PlayVideoButton(p, Modifier)
+    }
 }
 
 private data class Exif(
@@ -377,7 +400,7 @@ private fun PhotoDetails(vm: AppViewModel, p: LocalPhoto, modifier: Modifier, on
     val exif by produceState<Exif?>(null, p.id) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                ctx.contentResolver.openInputStream(GalleryRepository.originalUri(ctx, p.id))?.use { st ->
+                ctx.contentResolver.openInputStream(GalleryRepository.originalUri(ctx, p.id, p.mime))?.use { st ->
                     val e = ExifInterface(st)
                     var w = e.getAttributeInt(ExifInterface.TAG_PIXEL_X_DIMENSION, e.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0))
                     var h = e.getAttributeInt(ExifInterface.TAG_PIXEL_Y_DIMENSION, e.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0))
@@ -408,7 +431,7 @@ private fun PhotoDetails(vm: AppViewModel, p: LocalPhoto, modifier: Modifier, on
     LaunchedEffect(p.id) {
         sha = withContext(Dispatchers.IO) {
             runCatching {
-                ctx.contentResolver.openInputStream(GalleryRepository.originalUri(ctx, p.id))?.use { Verification.sha256(it) {} }
+                ctx.contentResolver.openInputStream(GalleryRepository.originalUri(ctx, p.id, p.mime))?.use { Verification.sha256(it) {} }
             }.getOrNull() ?: "Could not read"
         }
     }
@@ -517,6 +540,7 @@ fun FloatingViewer(vm: AppViewModel) {
                     bigImage(p, 1280), p.name, contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom },
                 )
+                if (p.isVideo) PlayVideoButton(p, Modifier.align(Alignment.Center))
                 if (i > 0) SmallArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.align(Alignment.CenterStart)) { vm.popupIndex = i - 1 }
                 if (i < list.lastIndex) SmallArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, Modifier.align(Alignment.CenterEnd)) { vm.popupIndex = i + 1 }
             }

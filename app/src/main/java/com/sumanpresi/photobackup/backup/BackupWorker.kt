@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -17,6 +18,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sumanpresi.photobackup.MainActivity
@@ -43,7 +45,7 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 
 /**
- * Copies the photos of the saved [BackupJob] to the drive, in the background, as a foreground
+ * Copies the photos and videos of the saved [BackupJob] to the drive, in the background, as a foreground
  * service with a progress notification (so Android does not stop it while you use other apps).
  *
  * How each photo is copied so that nothing can be lost:
@@ -132,7 +134,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         Verification.isVerifiedCopy(
                             recordSha = rec.sha256,
                             recordSize = rec.size,
-                            phoneSha = sha256(sourceUri(item.id), source = true),
+                            phoneSha = sha256(sourceUri(item), source = true),
                             driveSha = sha256(onDrive.uri, source = false),
                             driveSize = onDrive.size,
                         )
@@ -184,6 +186,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         if (isNoSpace(e)) throw Pause("The drive is full. Free up space on it (or choose another drive) and tap Resume.")
                         listings.clear() // re-read folders in case something changed
+                        if (isTooLarge(e)) {
+                            // Retrying cannot help: FAT32 drives cannot hold a file of 4 GB or more.
+                            store.markDone(DoneEntry(item.id, ItemStatus.FAILED, "", "Too big for this drive (4 GB or more). Use a drive formatted as exFAT."))
+                            p = p.copy(failed = p.failed + 1, processed = p.processed + 1)
+                            break
+                        }
                         if (attempt >= 3) {
                             store.markDone(DoneEntry(item.id, ItemStatus.FAILED, "", e.message ?: e.javaClass.simpleName))
                             p = p.copy(failed = p.failed + 1, processed = p.processed + 1)
@@ -213,8 +221,18 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             notifyFinal("Backup paused", e.message ?: "")
             Result.failure()
         } catch (e: CancellationException) {
-            ActivityLog.add(applicationContext, ActivityLog.Level.INFO, "Backup stopped after ${p.processed} of ${p.total} photos")
-            BackupBus.update(p.copy(state = BackupState.CANCELLED, message = "Backup stopped. Photos copied so far are safe; tap Resume to continue."))
+            if (stoppedForTimeLimit()) {
+                // Android 15+ allows background data-sync work about 6 hours a day. Opening the app
+                // gives it a fresh allowance, so Resume from the app continues the backup.
+                val msg = "Android pauses long background copies after about 6 hours. " +
+                    "Everything copied so far is safe: open the app and tap Resume to continue."
+                ActivityLog.add(applicationContext, ActivityLog.Level.WARN, "Backup paused by Android's time limit after ${p.processed} of ${p.total} items")
+                BackupBus.update(p.copy(state = BackupState.PAUSED, message = msg))
+                notifyFinal("Backup paused", msg)
+            } else {
+                ActivityLog.add(applicationContext, ActivityLog.Level.INFO, "Backup stopped after ${p.processed} of ${p.total} photos")
+                BackupBus.update(p.copy(state = BackupState.CANCELLED, message = "Backup stopped. Photos copied so far are safe; tap Resume to continue."))
+            }
             throw e
         }
     }
@@ -235,7 +253,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         files: MutableMap<String, DocEntry>,
         onBytes: (Long) -> Unit,
     ): Outcome {
-        val src = sourceUri(item.id)
+        val src = sourceUri(item)
 
         // Same name already there with the same size? Compare contents before deciding.
         val sameName = files[item.name.lowercase()]
@@ -298,7 +316,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * The photo exactly as stored. With "media location" permission Android gives the original
      * bytes including GPS coordinates; without it Android would silently strip the location.
      */
-    private fun sourceUri(id: Long): Uri = GalleryRepository.originalUri(applicationContext, id)
+    private fun sourceUri(item: JobItem): Uri = GalleryRepository.originalUri(applicationContext, item.id, item.mime)
 
     private suspend fun sha256(uri: Uri, source: Boolean): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -317,6 +335,21 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
         }
         return md.digest().toHex()
+    }
+
+    /** True when Android stopped this work because the daily foreground-service time ran out. */
+    private fun stoppedForTimeLimit(): Boolean =
+        Build.VERSION.SDK_INT >= 31 && stopReason == WorkInfo.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
+
+    /** The file system refused a file this big (FAT32 stops just under 4 GB, error EFBIG). */
+    private fun isTooLarge(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            val m = t.message ?: ""
+            if (m.contains("EFBIG") || m.contains("File too large", ignoreCase = true)) return true
+            t = t.cause
+        }
+        return false
     }
 
     private fun isNoSpace(e: Throwable): Boolean {

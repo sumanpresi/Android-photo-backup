@@ -50,7 +50,10 @@ class MainActivity : ComponentActivity() {
     }
 
     fun checkPermissions() {
-        val full = granted(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
+        // Android 13+ has separate photo and video permissions; both are needed for a full backup.
+        val full = if (Build.VERSION.SDK_INT >= 33) {
+            granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO)
+        } else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
         val partial = Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
         vm.onPermissions(full, partial)
     }
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private fun requiredPermissions(): Array<String> = buildList {
         if (Build.VERSION.SDK_INT >= 33) {
             add(Manifest.permission.READ_MEDIA_IMAGES)
+            add(Manifest.permission.READ_MEDIA_VIDEO)
             add(Manifest.permission.POST_NOTIFICATIONS)
         } else add(Manifest.permission.READ_EXTERNAL_STORAGE)
         if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)

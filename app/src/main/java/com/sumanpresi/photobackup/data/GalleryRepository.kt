@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Reads the photos stored in the phone's internal storage through MediaStore, which is the
+ * Reads the photos and videos stored in the phone's internal storage through MediaStore, which is the
  * same index Samsung Gallery uses. It never opens Google Photos or its data: Google Photos'
  * cloud-only pictures are not files on the phone, so they are not in this index, and app-private
  * folders (Android/data, Android/obb) are skipped explicitly.
@@ -21,35 +21,42 @@ import kotlinx.coroutines.withContext
  */
 class GalleryRepository(private val context: Context) {
 
-    val collection: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    /** Photos and videos live in two MediaStore collections; both are read. */
+    private val imageCollection: Uri = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    private val videoCollection: Uri = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     suspend fun scan(): List<LocalPhoto> = withContext(Dispatchers.IO) {
-        val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.RELATIVE_PATH,
-            MediaStore.Images.Media.BUCKET_ID,
-            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-            MediaStore.Images.Media.SIZE,
-            MediaStore.Images.Media.DATE_TAKEN,
-            MediaStore.Images.Media.DATE_MODIFIED,
-            MediaStore.Images.Media.MIME_TYPE,
-        )
         val out = ArrayList<LocalPhoto>()
+        query(imageCollection, "image/jpeg", out)
+        query(videoCollection, "video/mp4", out)
+        // Newest first across both collections, as Samsung Gallery shows them.
+        out.sortByDescending { it.dateTaken }
+        out
+    }
+
+    private fun query(collection: Uri, defaultMime: String, out: MutableList<LocalPhoto>) {
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.BUCKET_ID,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.MIME_TYPE,
+        )
         // Trashed and half-written (pending) items are excluded by MediaStore by default.
-        context.contentResolver.query(
-            collection, projection, null, null,
-            "${MediaStore.Images.Media.DATE_TAKEN} DESC",
-        )?.use { c ->
-            val idC = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val nameC = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-            val relC = c.getColumnIndexOrThrow(MediaStore.Images.Media.RELATIVE_PATH)
-            val bucketC = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
-            val bucketNameC = c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-            val sizeC = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
-            val takenC = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
-            val modC = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
-            val mimeC = c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+        context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
+            val idC = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val nameC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val relC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+            val bucketC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_ID)
+            val bucketNameC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val sizeC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+            val takenC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN)
+            val modC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+            val mimeC = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
             while (c.moveToNext()) {
                 val rel = (c.getString(relC) ?: "").trim('/')
                 if (isExcludedPath(rel)) continue
@@ -60,16 +67,16 @@ class GalleryRepository(private val context: Context) {
                     id = id,
                     uri = ContentUris.withAppendedId(collection, id),
                     name = name,
-                    relativePath = rel.ifEmpty { "Pictures" },
+                    relativePath = rel.ifEmpty { if (collection == videoCollection) "Movies" else "Pictures" },
                     bucketId = c.getLong(bucketC),
                     album = c.getString(bucketNameC) ?: rel.substringAfterLast('/'),
                     size = c.getLong(sizeC),
                     dateTaken = taken,
-                    mime = c.getString(mimeC) ?: "image/jpeg",
+                    // Keep the type consistent with the collection: it decides which address is read later.
+                    mime = c.getString(mimeC)?.takeIf { isVideoMime(it) == isVideoMime(defaultMime) } ?: defaultMime,
                 )
             }
         }
-        out
     }
 
     fun albums(photos: List<LocalPhoto>): List<Album> =
@@ -88,8 +95,8 @@ class GalleryRepository(private val context: Context) {
      * Gives an Android dialog that asks the user to move the photos to the trash (recoverable
      * for 30 days in Samsung Gallery / Android's trash) or delete them permanently.
      */
-    fun deleteOrTrashRequest(ids: Collection<Long>, permanently: Boolean) =
-        ids.map { ContentUris.withAppendedId(collection, it) }.let { uris ->
+    fun deleteOrTrashRequest(items: Collection<LocalPhoto>, permanently: Boolean) =
+        items.map { it.uri }.let { uris ->
             if (permanently) MediaStore.createDeleteRequest(context.contentResolver, uris)
             else MediaStore.createTrashRequest(context.contentResolver, uris, true)
         }
@@ -99,9 +106,12 @@ class GalleryRepository(private val context: Context) {
          * The photo exactly as stored. With "location in photos" permission Android gives the
          * original bytes including GPS coordinates; without it Android silently strips them.
          * Backups and all later fingerprint checks read through this same address.
+         * [mime] picks the photo or video collection ("video/…" means a video).
          */
-        fun originalUri(context: Context, id: Long): Uri {
-            val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), id)
+        fun originalUri(context: Context, id: Long, mime: String): Uri {
+            val collection = if (isVideoMime(mime)) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val uri = ContentUris.withAppendedId(collection, id)
             val canOriginal = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
             return if (canOriginal) MediaStore.setRequireOriginal(uri) else uri

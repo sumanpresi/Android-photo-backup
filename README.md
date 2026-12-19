@@ -89,8 +89,8 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 
 * **Ejecting:** Android only allows the system itself to unmount a drive, not ordinary apps (whether or not they come from the Play Store). The **Eject drive** button checks that no backup is running and then opens Android's storage settings, where unmounting is one tap: choose the drive, then **Unmount**. Every copied photo is already synced to the drive, so unplugging after a finished backup is safe.
 * **Formatting:** the app formats USB sticks, SSDs and USB card readers itself, as exFAT or FAT32, by talking to the drive directly over USB (the same way a computer does). Android disconnects the drive while this happens, so unplug and replug it afterwards. NTFS can only be made on a computer, and a memory card in the phone's own slot can only be formatted from the phone's storage settings; the app shows the steps for both. Drives bigger than 2 TB are not supported yet.
-* Only **photos** are backed up, not videos.
-* Android 15 and newer limit background copying to about 6 hours a day. A very large first backup may pause and need **Resume** the next day.
+* **Photos and videos** are both backed up. Videos of 4 GB or more need a drive formatted as exFAT (FAT32 cannot hold them); the app plays videos in the phone's own player.
+* Android 15 and newer limit background copying to about 6 hours a day. A very large first backup may pause; the app then says so, and opening it and tapping **Resume** continues.
 * Edited copies are saved at up to 6144 pixels on the long side, so a 200 MP photo isn't loaded at full size and the phone doesn't run out of memory. The original stays at full size.
 
 ## For developers
