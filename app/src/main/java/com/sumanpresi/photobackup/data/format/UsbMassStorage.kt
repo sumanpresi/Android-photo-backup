@@ -43,6 +43,9 @@ class UsbMassStorage private constructor(
         /** Empty transfers in a row before the drive counts as gone. */
         private const val MAX_STALLS = 3
 
+        /** True when a sector read or write of [expected] bytes moved all of them and left nothing over. */
+        internal fun isComplete(expected: Int, moved: Int, residue: Long): Boolean = moved == expected && residue == 0L
+
         fun isMassStorage(i: UsbInterface) =
             i.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE &&
                 i.interfaceSubclass == 6 && i.interfaceProtocol == 0x50
@@ -169,6 +172,7 @@ class UsbMassStorage private constructor(
             val n = minOf(per, blocks - done)
             val buf = ByteArray(n * blockSize)
             check(command(rw(read = true, lba = lba + done, blocks = n), buf.size, true, buf), "read from the drive")
+            checkComplete(buf.size, "read from the drive")
             System.arraycopy(buf, 0, out, done * blockSize, buf.size)
             done += n
         }
@@ -186,6 +190,7 @@ class UsbMassStorage private constructor(
             val off = done * blockSize
             val buf = if (off == 0 && n == blocks) data else data.copyOfRange(off, off + n * blockSize)
             check(command(rw(read = false, lba = lba + done, blocks = n), buf.size, false, buf), "write to the drive")
+            checkComplete(buf.size, "write to the drive")
             done += n
         }
     }
@@ -221,8 +226,8 @@ class UsbMassStorage private constructor(
             resetRecovery()
             throw IOException("Lost connection to the USB drive.")
         }
+        var done = 0
         if (length > 0 && data != null) {
-            var done = 0
             var stalls = 0
             while (done < length) {
                 val n = minOf(CHUNK, length - done)
@@ -259,8 +264,25 @@ class UsbMassStorage private constructor(
             resetRecovery()
             throw IOException("The USB drive reported a protocol error.")
         }
+        lastMoved = if (length > 0 && data != null) done else 0
+        lastResidue = c.getInt(8).toLong() and 0xFFFFFFFFL
         return status
     }
+
+    /**
+     * A drive can answer "good" for a read or write that moved fewer bytes than asked (the data
+     * phase broke off, or the drive reported leftover bytes). For sector reads and writes that
+     * would silently leave part of the formatted drive unwritten, so it counts as a failure.
+     */
+    private fun checkComplete(expected: Int, what: String) {
+        if (!isComplete(expected, lastMoved, lastResidue)) {
+            throw IOException("Could not $what (the drive accepted only part of the data).")
+        }
+    }
+
+    /** Bytes moved in the data phase of the last [command], and the drive's reported leftover. */
+    private var lastMoved = 0
+    private var lastResidue = 0L
 
     private fun clearHalt(ep: UsbEndpoint) {
         conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 2000)

@@ -92,7 +92,7 @@ internal fun DriveList(vm: AppViewModel, inline: Boolean) {
         DriveCard(
             d, backedUp = d.uuid?.let { vm.backedUpOnDrive[it] }, active = inline && vm.openDriveUuid == d.uuid,
             onBrowse = { vm.openDrive(d, forBackup = false, inline = inline) },
-            onEject = { vm.dialog = Dialog.Eject },
+            onEject = { vm.askEject(d) },
             onFormat = { vm.dialog = Dialog.Format(d) },
         )
         Spacer(Modifier.height(10.dp))
@@ -177,7 +177,7 @@ internal fun DrivePane(vm: AppViewModel) {
                     Text(d.label, Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     SoftButton("Format", color = Palette.Red, background = Color(0xFF2A1416)) { vm.dialog = Dialog.Format(d) }
                     Spacer(Modifier.width(8.dp))
-                    SoftButton("Eject Drive", color = Palette.Amber, background = Palette.AmberBg, icon = Icons.Filled.Eject) { vm.dialog = Dialog.Eject }
+                    SoftButton("Eject Drive", color = Palette.Amber, background = Palette.AmberBg, icon = Icons.Filled.Eject) { vm.askEject(d) }
                 }
                 LazyRow(verticalAlignment = Alignment.CenterVertically) {
                     itemsIndexed(vm.crumbs) { i, c ->

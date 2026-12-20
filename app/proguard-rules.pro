@@ -7,3 +7,6 @@
 
 # WorkManager creates the worker by its class name.
 -keep class com.sumanpresi.photobackup.backup.BackupWorker { <init>(...); }
+
+# Shizuku starts the eject helper by class name in its own process.
+-keep class com.sumanpresi.photobackup.data.eject.EjectService { *; }

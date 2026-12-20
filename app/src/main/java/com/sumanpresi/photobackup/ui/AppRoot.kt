@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.sumanpresi.photobackup.data.eject.ShizukuEject
 import com.sumanpresi.photobackup.MainActivity
 import com.sumanpresi.photobackup.backup.BackupState
 import com.sumanpresi.photobackup.util.formatBytes
@@ -266,31 +267,72 @@ private fun Dialogs(vm: AppViewModel) {
             dismissButton = { TextButton(onClick = close) { Text("Keep them") } },
         )
 
-        Dialog.Eject -> {
+        is Dialog.Eject -> {
             val running = vm.workRunning || vm.progress.value.state == BackupState.RUNNING
+            val openSettings = {
+                close()
+                for (intent in vm.ejectIntents()) {
+                    try { context.startActivity(intent); break } catch (_: Exception) { }
+                }
+            }
             AlertDialog(
                 onDismissRequest = close,
-                title = { Text("Eject drive") },
+                title = { Text("Eject ${d.drive.label}") },
                 text = {
                     Text(
-                        if (running) "A backup is still running. Stop it (or let it finish) before ejecting, otherwise the photo being copied right now will be copied again next time."
-                        else "Every backed-up photo has already been written and synced to the drive, so it is safe.\n\n" +
-                            "Android only lets the system itself unmount drives, not other apps. Tap \"Open storage settings\", " +
-                            "choose your USB drive or SD card and tap Unmount (or Eject). Then you can unplug it.",
+                        when {
+                            running -> "A backup is still running. Stop it (or let it finish) before ejecting, otherwise the photo being copied right now will be copied again next time."
+                            d.shizukuReady -> "Every backed-up photo has already been written and synced to the drive.\n\n" +
+                                "Tap Eject: the app flushes any remaining writes, unmounts the drive through Shizuku and tells you when it is safe to unplug. " +
+                                "Close any other app that is using the drive first."
+                            else -> "Every backed-up photo has already been written and synced to the drive, so it is safe.\n\n" +
+                                "Tap \"Open storage settings\", choose your USB drive or SD card and tap Unmount (or Eject). Then you can unplug it." +
+                                (d.notReadyReason?.let { ShizukuEject.tipFor(it) }?.let { "\n\n$it" } ?: "")
+                        },
                     )
                 },
                 confirmButton = {
-                    if (!running) Button(onClick = {
-                        close()
-                        for (intent in vm.ejectIntents()) {
-                            try { context.startActivity(intent); break } catch (_: Exception) { }
-                        }
-                    }) { Text("Open storage settings") }
-                    else Button(onClick = { vm.stopBackup(); close() }) { Text("Stop backup") }
+                    when {
+                        running -> Button(onClick = { vm.stopBackup(); close() }) { Text("Stop backup") }
+                        d.shizukuReady -> Button(onClick = { vm.ejectNow(d.drive) }) { Text("Eject") }
+                        else -> Button(onClick = openSettings) { Text("Open storage settings") }
+                    }
                 },
-                dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+                dismissButton = {
+                    Row {
+                        if (!running && !d.shizukuReady && d.notReadyReason != null && ShizukuEject.offersShizuku(d.notReadyReason)) {
+                            TextButton(onClick = { close(); runCatching { context.startActivity(vm.shizukuIntent()) } }) { Text("Open Shizuku") }
+                        }
+                        TextButton(onClick = close) { Text("Cancel") }
+                    }
+                },
             )
         }
+
+        is Dialog.EjectManually -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Eject ${d.drive.label} in Android") },
+            text = {
+                Text(
+                    (d.tip?.let { "$it\n\n" } ?: "") +
+                        "The drive is still mounted, so don't unplug it yet. Tap \"Open storage settings\", choose the drive and tap Unmount (or Eject). Then you can unplug it.",
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    close()
+                    for (intent in vm.ejectIntents()) {
+                        try { context.startActivity(intent); break } catch (_: Exception) { }
+                    }
+                }) { Text("Open storage settings") }
+            },
+            dismissButton = {
+                Row {
+                    if (d.offerShizuku) TextButton(onClick = { close(); runCatching { context.startActivity(vm.shizukuIntent()) } }) { Text("Open Shizuku") }
+                    TextButton(onClick = close) { Text("Cancel") }
+                }
+            },
+        )
 
         Dialog.NewFolder -> {
             var name by remember { mutableStateOf("Photo backup") }
