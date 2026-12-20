@@ -138,7 +138,7 @@ private fun PermissionScreen(onAllow: () -> Unit) {
         ) {
             Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.padding(8.dp))
-            Text("Photo Backup", style = MaterialTheme.typography.headlineMedium)
+            Text("Files & Images Backup", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.padding(8.dp))
             Text(
                 "To back up your photos and videos, allow access to the photos and videos on this phone. " +
@@ -180,7 +180,7 @@ private fun Dialogs(vm: AppViewModel) {
             title = { Text("Earlier backup found on this drive") },
             text = {
                 Text(
-                    "This drive already holds ${d.photos} photos backed up by photo-backup" +
+                    "This drive already holds ${d.photos} photos backed up by this app" +
                         (if (d.lastTime > 0) ", most recently on ${formatDate(d.lastTime)}" else "") +
                         (if (d.lastDevice.isNotBlank()) " from ${d.lastDevice}" else "") +
                         ". Photos that are already there will be skipped automatically, so nothing is copied twice.",

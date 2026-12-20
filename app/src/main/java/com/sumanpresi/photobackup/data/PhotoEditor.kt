@@ -80,7 +80,7 @@ class PhotoEditor(private val context: Context, private val drive: DriveReposito
         dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
         dst.setAttribute(ExifInterface.TAG_IMAGE_WIDTH, width.toString())
         dst.setAttribute(ExifInterface.TAG_IMAGE_LENGTH, height.toString())
-        dst.setAttribute(ExifInterface.TAG_SOFTWARE, "photo-backup (edited copy)")
+        dst.setAttribute(ExifInterface.TAG_SOFTWARE, "Files & Images Backup (edited copy)")
         dst.saveAttributes()
     }
 

@@ -1,4 +1,4 @@
-name: Build photo-backup APK
+name: Build Files & Images Backup APK
 
 on:
   push:
@@ -72,9 +72,9 @@ jobs:
             # Remove APKs with older names, so only one app file is offered.
             OLD=$(gh release view latest --json assets --jq '.assets[].name' | grep '\.apk$' | grep -vx 'files-images-backup.apk' || true)
             for old in $OLD; do gh release delete-asset latest "$old" --yes; done
-            gh release edit latest --title "Photo Backup – latest" --notes "$NOTES"
+            gh release edit latest --title "Files & Images Backup – latest" --notes "$NOTES"
           else
-            gh release create latest files-images-backup.apk --target "$GITHUB_SHA" --title "Photo Backup – latest" --notes "$NOTES"
+            gh release create latest files-images-backup.apk --target "$GITHUB_SHA" --title "Files & Images Backup – latest" --notes "$NOTES"
           fi
 
       - name: Remind that the signing key is missing
