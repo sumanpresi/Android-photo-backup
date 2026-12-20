@@ -33,6 +33,7 @@ Before you start, copy the test album somewhere else as well (for example to a c
 - [ ] After a backup, choose "Move to Trash". Android asks to confirm. Only the test album's photos go, and they can be restored from Gallery → Trash.
 - [ ] Unplug the drive, then try "Free up phone space…". It must refuse and delete nothing.
 - [ ] Photos that were not selected for the backup are never offered for deletion.
+- [ ] Back up a test album of more than 1,000 photos (copies of the same few pictures are fine), then choose "Move to Trash". Android asks to confirm once per batch of 1,000. Cancel the second batch: only the first 1,000 go, and the app says how many were removed.
 
 ## Viewer and editing
 - [ ] Browse the drive: the grid scrolls smoothly through a folder with 1,000+ photos.

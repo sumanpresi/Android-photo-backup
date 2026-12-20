@@ -76,12 +76,13 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 
 ## How it avoids losing data
 
-* Each photo is copied to a hidden temporary file, flushed to the drive, then read back. The SHA-256 checksum (a fingerprint of the file's content) must match the original before the copy gets its real name. A pulled cable leaves only a temporary file, never a half-written photo.
+* Each photo is copied to a hidden temporary file, flushed to the drive, then read back. The SHA-256 checksum (a fingerprint of the file's content) must match the original before the copy gets its real name. A pulled cable leaves only a temporary file, never a half-written photo. (Android may answer that first read-back from its memory cache rather than the drive itself, so it proves the copy was written correctly. The full check against the drive happens on every later backup and right before anything is deleted, as described below.)
 * Nothing on the drive is ever overwritten. If a different file has the same name, the copy is saved as `name (1).jpg`.
 * The original bytes are copied, including the GPS location (Android removes it unless the app has the "location in photos" permission).
 * Progress is saved after every photo. If the drive is unplugged, the drive fills up, the phone restarts or you tap Stop, the backup pauses. **Resume** continues from where it stopped and never copies a photo twice.
-* A record of every verified photo is kept on the drive itself in `.photo-backup/index.jsonl`. That is how the app recognises earlier backups after the drive is ejected and plugged in again, even on another phone or after reinstalling the app.
+* A record of every verified photo is kept on the drive itself in `.photo-backup/index.jsonl`. That is how the app recognises earlier backups after the drive is ejected and plugged in again, even on another phone or after reinstalling the app. The record is only ever added to. On the rare drive that can't add to a file, the app writes a complete new copy first and swaps it in only after it is safely on the drive, so a pulled cable never wipes the record.
 * A photo is skipped as "already backed up" only after its SHA-256 fingerprint is re-checked on the drive **and** on the phone against the recorded one. Matching name and size alone is never enough.
+* Very large selections (over 1,000 photos) are removed in batches of 1,000, and Android asks you to confirm each batch. If you cancel one, the photos in it and in later batches stay on the phone.
 * Photos are only removed from the phone when you choose to, and only the selected photos whose copies were verified. Right before deleting, the app re-checks every photo the same way: the copy must still be on the drive with the recorded size, and both fingerprints must match. Anything that fails stays on the phone. Then Android shows its own confirmation.
 * Before trusting the app with irreplaceable photos, run through the [hardware test checklist](docs/TESTING.md) once on your phone and drive.
 
@@ -95,13 +96,14 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 
 ## For developers
 
-* Kotlin + Jetpack Compose (Material 3). `minSdk 30`, `targetSdk 35`.
+* Kotlin + Jetpack Compose (Material 3). `minSdk 30`, `targetSdk 35`, `compileSdk 36`. Android Gradle plugin 8.13, Kotlin 2.3.
 * `data/GalleryRepository.kt`: MediaStore scan (internal storage only)
 * `data/DriveRepository.kt`: external drives through the Storage Access Framework
 * `backup/BackupWorker.kt`: the copy-and-verify engine (WorkManager foreground worker, data-sync type)
 * `data/BackupIndex.kt`: the on-drive record
-* `ui/`: screens. `LocalWide` switches the layout between the cover screen and the inner screen.
+* `ui/`: screens. `MainScreen.kt` is the shell (navigation, top bar); each tab has its own file (`GalleryTab.kt`, `PhotoGrid.kt`, `StorageTab.kt`, `IntegrityTab.kt`). `LocalWide` switches the layout between the cover screen and the inner screen.
+* `data/PreDeleteCheck.kt`: the rules that decide which photos may be removed from the phone.
 * Build: `./gradlew assembleDebug`. CI: `.github/workflows/android-build.yml`.
 * `app/debug.keystore` is the standard public Android debug key (password `android`). It signs **test builds only** (`com.sumanpresi.photobackup.debug`, shown as "photo-backup (test)"). The release build is signed with the private key from GitHub secrets (`SIGNING_*` environment variables, see `app/build.gradle.kts`) and is not debuggable.
-* Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, on-drive index format and damaged lines, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
+* Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, the pre-delete check, the saved job used by Resume and Try again (Robolectric), on-drive index format and damaged lines, delete batches, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
 * `web/` + `vercel.json`: the browser simulator from the original upload. It isn't needed for the app. Vercel can only host web pages, not install Android apps, so it's optional. You could use it as a landing page that links to the APK.
