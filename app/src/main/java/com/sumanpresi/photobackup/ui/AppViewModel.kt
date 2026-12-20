@@ -29,6 +29,7 @@ import com.sumanpresi.photobackup.data.DriveVolume
 import com.sumanpresi.photobackup.data.GalleryRepository
 import com.sumanpresi.photobackup.data.LocalPhoto
 import com.sumanpresi.photobackup.data.PhotoEditor
+import com.sumanpresi.photobackup.data.PreDeleteCheck
 import com.sumanpresi.photobackup.data.Verification
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -584,31 +585,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> = withContext(Dispatchers.IO) {
         val byId = photos.associateBy { it.id }
         if (!drive.isReachable(t)) throw IllegalStateException("drive not connected")
-        val index = BackupIndex(ctx, drive, t).load()
         val rootId = drive.treeRootId(t)
         val dirCache = HashMap<String, String>()
         val listings = HashMap<String, Map<String, DocEntry>>()
         val resolver = ctx.contentResolver
-        val unique = ids.distinct()
-        val ok = ArrayList<Long>()
-        unique.forEachIndexed { i, id ->
-            // Screen state is changed on the main thread only.
-            withContext(Dispatchers.Main) { busyText = "Checking fingerprints: photo ${i + 1} of ${unique.size}…" }
-            val verified = runCatching {
-                val p = byId[id] ?: return@runCatching false
-                val rec = index[p.key] ?: return@runCatching false
-                val folder = drive.resolvePath(t, rootId, rec.dest.substringBeforeLast('/', ""), false, dirCache)
-                    ?: return@runCatching false
+        val source = object : PreDeleteCheck.Source {
+            override fun records() = BackupIndex(ctx, drive, t).load()
+            override fun driveCopy(dest: String): PreDeleteCheck.DriveCopy? {
+                val folder = drive.resolvePath(t, rootId, dest.substringBeforeLast('/', ""), false, dirCache) ?: return null
                 val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
-                val copy = files[rec.dest.substringAfterLast('/').lowercase()] ?: return@runCatching false
-                if (copy.size != rec.size) return@runCatching false
-                val driveSha = resolver.openInputStream(copy.uri)?.use { Verification.sha256(it) }
-                val phoneSha = resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) }
-                Verification.isVerifiedCopy(rec.sha256, rec.size, phoneSha, driveSha, copy.size)
-            }.getOrDefault(false)
-            if (verified) ok += id
+                val f = files[dest.substringAfterLast('/').lowercase()] ?: return null
+                return PreDeleteCheck.DriveCopy(f.size) { resolver.openInputStream(f.uri)?.use { Verification.sha256(it) } }
+            }
+            override fun phoneSha256(id: Long): String? {
+                val p = byId[id] ?: return null
+                return resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) }
+            }
         }
-        ok
+        val candidates = ids.mapNotNull { id -> byId[id]?.let { PreDeleteCheck.Candidate(id, it.key) } }
+        PreDeleteCheck.verified(candidates, source) { i, n ->
+            // Screen state is changed on the main thread only.
+            withContext(Dispatchers.Main) { busyText = "Checking fingerprints: photo $i of $n…" }
+        }
     }
 
     fun onDeleteResult(ok: Boolean) {

@@ -96,13 +96,14 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 
 ## For developers
 
-* Kotlin + Jetpack Compose (Material 3). `minSdk 30`, `targetSdk 35`.
+* Kotlin + Jetpack Compose (Material 3). `minSdk 30`, `targetSdk 35`, `compileSdk 36`. Android Gradle plugin 8.13, Kotlin 2.3.
 * `data/GalleryRepository.kt`: MediaStore scan (internal storage only)
 * `data/DriveRepository.kt`: external drives through the Storage Access Framework
 * `backup/BackupWorker.kt`: the copy-and-verify engine (WorkManager foreground worker, data-sync type)
 * `data/BackupIndex.kt`: the on-drive record
-* `ui/`: screens. `LocalWide` switches the layout between the cover screen and the inner screen.
+* `ui/`: screens. `MainScreen.kt` is the shell (navigation, top bar); each tab has its own file (`GalleryTab.kt`, `PhotoGrid.kt`, `StorageTab.kt`, `IntegrityTab.kt`). `LocalWide` switches the layout between the cover screen and the inner screen.
+* `data/PreDeleteCheck.kt`: the rules that decide which photos may be removed from the phone.
 * Build: `./gradlew assembleDebug`. CI: `.github/workflows/android-build.yml`.
 * `app/debug.keystore` is the standard public Android debug key (password `android`). It signs **test builds only** (`com.sumanpresi.photobackup.debug`, shown as "photo-backup (test)"). The release build is signed with the private key from GitHub secrets (`SIGNING_*` environment variables, see `app/build.gradle.kts`) and is not debuggable.
-* Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, on-drive index format and damaged lines, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
+* Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, the pre-delete check, the saved job used by Resume and Try again (Robolectric), on-drive index format and damaged lines, delete batches, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
 * `web/` + `vercel.json`: the browser simulator from the original upload. It isn't needed for the app. Vercel can only host web pages, not install Android apps, so it's optional. You could use it as a landing page that links to the APK.

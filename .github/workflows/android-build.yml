@@ -63,10 +63,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest photo-backup.apk \
-            --title "Photo Backup – latest" \
-            --notes "Download photo-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
+          set -euo pipefail
+          NOTES="Download photo-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
+          if gh release view latest >/dev/null 2>&1; then
+            # Update the existing release in place, so its page and download link never disappear.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload latest photo-backup.apk --clobber
+            gh release edit latest --title "Photo Backup – latest" --notes "$NOTES"
+          else
+            gh release create latest photo-backup.apk --target "$GITHUB_SHA" --title "Photo Backup – latest" --notes "$NOTES"
+          fi
 
       - name: Remind that the signing key is missing
         if: env.HAS_SIGNING_KEY != 'true'
