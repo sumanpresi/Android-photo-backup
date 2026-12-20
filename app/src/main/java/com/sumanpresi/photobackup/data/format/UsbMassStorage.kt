@@ -16,7 +16,8 @@ import java.nio.ByteOrder
  * USB Mass Storage "Bulk-Only Transport" with SCSI commands (the same protocol a computer uses).
  *
  * Claiming the interface makes Android let go of the drive (it disappears from the phone's
- * storage list) until it is unplugged and plugged in again.
+ * storage list) until it is unplugged and plugged in again. That is why [open] runs the caller's
+ * in-use check immediately before claiming, and claims nothing if the check refuses.
  */
 class UsbMassStorage private constructor(
     private val conn: UsbDeviceConnection,
@@ -54,8 +55,14 @@ class UsbMassStorage private constructor(
             return parts.joinToString(" ").ifEmpty { "USB drive" }
         }
 
-        /** Opens the drive (permission must already be granted) and reads its size. */
-        fun open(usb: UsbManager, device: UsbDevice): UsbMassStorage {
+        /**
+         * Opens the drive (permission must already be granted) and reads its size.
+         *
+         * [checkNotInUse] runs right before the drive is taken from Android and must throw
+         * (for example [DriveInUse.InUseException]) if Android or the app may still be using it.
+         * See [DriveInUse]. There is deliberately no default: every caller has to decide.
+         */
+        fun open(usb: UsbManager, device: UsbDevice, checkNotInUse: () -> Unit): UsbMassStorage {
             val intf = (0 until device.interfaceCount).map { device.getInterface(it) }.firstOrNull { isMassStorage(it) }
                 ?: throw IOException("This USB device is not a storage drive.")
             var inEp: UsbEndpoint? = null
@@ -66,6 +73,8 @@ class UsbMassStorage private constructor(
                 if (e.direction == UsbConstants.USB_DIR_IN) inEp = e else outEp = e
             }
             if (inEp == null || outEp == null) throw IOException("The USB drive does not offer the expected connection.")
+            // Last check before Android loses the drive. Throws if it is still mounted or a backup runs.
+            checkNotInUse()
             val conn = usb.openDevice(device) ?: throw IOException("Could not open the USB drive. Unplug it, plug it back in and try again.")
             if (!conn.claimInterface(intf, true)) {
                 conn.close()
