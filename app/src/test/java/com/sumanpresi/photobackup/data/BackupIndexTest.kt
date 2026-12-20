@@ -1,7 +1,9 @@
 package com.sumanpresi.photobackup.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackupIndexTest {
@@ -41,5 +43,20 @@ class BackupIndexTest {
         val file = damaged + "\n" + BackupIndex.formatLine(rec)
         val parsed = file.lines().mapNotNull { BackupIndex.parseLine(it) }
         assertEquals(listOf(rec), parsed)
+    }
+}
+
+class AppendFallbackTest {
+    @Test fun providersWithoutAppendModeAreRecognised() {
+        assertTrue(BackupIndex.isAppendUnsupported(IllegalArgumentException("Bad mode: wa")))
+        assertTrue(BackupIndex.isAppendUnsupported(UnsupportedOperationException()))
+        assertTrue(BackupIndex.isAppendUnsupported(java.io.FileNotFoundException("Unsupported mode: wa")))
+    }
+
+    @Test fun realErrorsAreNotTreatedAsMissingAppend() {
+        // An unplugged drive or a full drive must not trigger the rewrite path.
+        assertFalse(BackupIndex.isAppendUnsupported(java.io.FileNotFoundException("No such file or directory")))
+        assertFalse(BackupIndex.isAppendUnsupported(java.io.IOException("write failed: ENOSPC (No space left on device)")))
+        assertFalse(BackupIndex.isAppendUnsupported(java.io.IOException("write failed: EIO")))
     }
 }

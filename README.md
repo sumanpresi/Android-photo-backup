@@ -76,12 +76,13 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 
 ## How it avoids losing data
 
-* Each photo is copied to a hidden temporary file, flushed to the drive, then read back. The SHA-256 checksum (a fingerprint of the file's content) must match the original before the copy gets its real name. A pulled cable leaves only a temporary file, never a half-written photo.
+* Each photo is copied to a hidden temporary file, flushed to the drive, then read back. The SHA-256 checksum (a fingerprint of the file's content) must match the original before the copy gets its real name. A pulled cable leaves only a temporary file, never a half-written photo. (Android may answer that first read-back from its memory cache rather than the drive itself, so it proves the copy was written correctly. The full check against the drive happens on every later backup and right before anything is deleted, as described below.)
 * Nothing on the drive is ever overwritten. If a different file has the same name, the copy is saved as `name (1).jpg`.
 * The original bytes are copied, including the GPS location (Android removes it unless the app has the "location in photos" permission).
 * Progress is saved after every photo. If the drive is unplugged, the drive fills up, the phone restarts or you tap Stop, the backup pauses. **Resume** continues from where it stopped and never copies a photo twice.
-* A record of every verified photo is kept on the drive itself in `.photo-backup/index.jsonl`. That is how the app recognises earlier backups after the drive is ejected and plugged in again, even on another phone or after reinstalling the app.
+* A record of every verified photo is kept on the drive itself in `.photo-backup/index.jsonl`. That is how the app recognises earlier backups after the drive is ejected and plugged in again, even on another phone or after reinstalling the app. The record is only ever added to. On the rare drive that can't add to a file, the app writes a complete new copy first and swaps it in only after it is safely on the drive, so a pulled cable never wipes the record.
 * A photo is skipped as "already backed up" only after its SHA-256 fingerprint is re-checked on the drive **and** on the phone against the recorded one. Matching name and size alone is never enough.
+* Very large selections (over 1,000 photos) are removed in batches of 1,000, and Android asks you to confirm each batch. If you cancel one, the photos in it and in later batches stay on the phone.
 * Photos are only removed from the phone when you choose to, and only the selected photos whose copies were verified. Right before deleting, the app re-checks every photo the same way: the copy must still be on the drive with the recorded size, and both fingerprints must match. Anything that fails stays on the phone. Then Android shows its own confirmation.
 * Before trusting the app with irreplaceable photos, run through the [hardware test checklist](docs/TESTING.md) once on your phone and drive.
 

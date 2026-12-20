@@ -110,6 +110,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var popupList by mutableStateOf<List<LocalPhoto>>(emptyList()); private set
     var popupIndex by mutableStateOf(-1)
     private var singleDelete: Long? = null
+    /**
+     * The verified photos still waiting for Android's delete dialog. A very large selection is
+     * split into batches (see [GalleryRepository.DELETE_BATCH_SIZE]) so the request stays under
+     * Android's size limit; each batch gets its own confirmation.
+     */
+    private val deleteBatches = ArrayDeque<List<LocalPhoto>>()
+    private var deleteBatchCount = 0
+    private var deletePermanently = false
+    /** Photos in batches the user already confirmed, and the size of the batch now on screen. */
+    private var confirmedCount = 0
+    private var shownBatchSize = 0
     /** Drive whose folders are shown inside the External Storage tab (inner screen). */
     var openDriveUuid by mutableStateOf<String?>(null); private set
     var tree by mutableStateOf<Uri?>(null); private set
@@ -517,7 +528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dialog = null
         viewModelScope.launch {
             busyText = "Checking the copies on the drive…"
-            val safe = withContext(Dispatchers.IO) { runCatching { verifyOnDrive(ids, driveTree) } }
+            val safe = runCatching { verifyOnDrive(ids, driveTree) }
             busyText = null
             val ok = safe.getOrElse {
                 dialog = Dialog.Message("Not deleted", "The drive could not be checked (${it.message}). Nothing was deleted from your phone.")
@@ -534,8 +545,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             val byId = photos.associateBy { it.id }
-            launchDelete = gallery.deleteOrTrashRequest(ok.mapNotNull { byId[it] }, permanently).intentSender
+            deleteBatches.clear()
+            deleteBatches.addAll(GalleryRepository.deleteBatches(ok.mapNotNull { byId[it] }))
+            deleteBatchCount = deleteBatches.size
+            deletePermanently = permanently
+            confirmedCount = 0
+            shownBatchSize = 0
+            launchNextDeleteBatch()
         }
+    }
+
+    /**
+     * Shows Android's delete dialog for the next batch. Returns false when none is left, or when
+     * Android could not prepare the request (then a message is shown and nothing more is deleted).
+     */
+    private fun launchNextDeleteBatch(): Boolean {
+        val batch = deleteBatches.removeFirstOrNull() ?: return false
+        val n = deleteBatchCount - deleteBatches.size
+        if (deleteBatchCount > 1) {
+            log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Asking Android to remove batch $n of $deleteBatchCount (${batch.size} photos)")
+        }
+        launchDelete = runCatching { gallery.deleteOrTrashRequest(batch, deletePermanently).intentSender }.getOrElse {
+            deleteBatches.clear()
+            dialog = Dialog.Message("Not deleted", "Android could not prepare the delete request (${it.message}). Nothing more was deleted from your phone.")
+            if (confirmedCount > 0) rescan()
+            return false
+        }
+        shownBatchSize = batch.size
+        return true
     }
 
     /**
@@ -544,7 +581,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * of the copy AND of the phone's photo must both equal the fingerprint recorded at backup
      * time. Photos that fail any check are simply left on the phone.
      */
-    private fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> {
+    private suspend fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> = withContext(Dispatchers.IO) {
         val byId = photos.associateBy { it.id }
         if (!drive.isReachable(t)) throw IllegalStateException("drive not connected")
         val index = BackupIndex(ctx, drive, t).load()
@@ -553,9 +590,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val listings = HashMap<String, Map<String, DocEntry>>()
         val resolver = ctx.contentResolver
         val unique = ids.distinct()
-        return unique.filterIndexed { i, id ->
-            busyText = "Checking fingerprints: photo ${i + 1} of ${unique.size}…"
-            runCatching {
+        val ok = ArrayList<Long>()
+        unique.forEachIndexed { i, id ->
+            // Screen state is changed on the main thread only.
+            withContext(Dispatchers.Main) { busyText = "Checking fingerprints: photo ${i + 1} of ${unique.size}…" }
+            val verified = runCatching {
                 val p = byId[id] ?: return@runCatching false
                 val rec = index[p.key] ?: return@runCatching false
                 val folder = drive.resolvePath(t, rootId, rec.dest.substringBeforeLast('/', ""), false, dirCache)
@@ -567,7 +606,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val phoneSha = resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) }
                 Verification.isVerifiedCopy(rec.sha256, rec.size, phoneSha, driveSha, copy.size)
             }.getOrDefault(false)
+            if (verified) ok += id
         }
+        ok
     }
 
     fun onDeleteResult(ok: Boolean) {
@@ -584,10 +625,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
+        if (ok) {
+            confirmedCount += shownBatchSize
+            shownBatchSize = 0
+            if (deleteBatches.isNotEmpty()) {
+                // Either the next batch is now waiting for confirmation, or it could not be
+                // prepared and a message says so. Either way this round is not finished.
+                launchNextDeleteBatch()
+                return
+            }
+        } else {
+            shownBatchSize = 0
+            deleteBatches.clear()
+        }
+        val removed = confirmedCount
         log(
             if (ok) com.sumanpresi.photobackup.data.ActivityLog.Level.OK else com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
-            if (ok) "Verified photos removed from the phone" else "Removing photos from the phone was cancelled",
+            when {
+                ok -> "Verified photos removed from the phone ($removed)"
+                removed > 0 -> "Removing photos was stopped after $removed; the rest stay on the phone"
+                else -> "Removing photos from the phone was cancelled"
+            },
         )
+        if (!ok && removed > 0) {
+            rescan()
+            dialog = Dialog.Message("Partly done", "$removed backed-up photos were removed from your phone. The others were kept, and they are still safe on the drive.")
+        }
         if (ok) {
             jobs.clear()
             selected = emptySet()

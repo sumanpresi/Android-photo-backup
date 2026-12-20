@@ -33,13 +33,24 @@ class BackupIndex(
 
     private var fileUri: Uri? = null
 
+    private var dirId: String? = null
+
     private fun indexFile(create: Boolean): Uri? {
         fileUri?.let { return it }
         val root = drive.treeRootId(tree)
-        val dirId = drive.resolvePath(tree, root, DIR, create) ?: return null
-        val existing = drive.list(tree, dirId, includeHidden = true).firstOrNull { it.name == FILE }
+        val dir = drive.resolvePath(tree, root, DIR, create) ?: return null
+        dirId = dir
+        val files = drive.list(tree, dir, includeHidden = true)
+        val existing = files.firstOrNull { it.name == FILE }
+            ?: files.firstOrNull { it.name == NEW_FILE }?.let { recovered ->
+                // A rewrite (see appendByRewrite) was cut off after the old index was deleted but
+                // before the new one got its name. The new one is complete: it was synced before
+                // the old one was deleted. Give it its proper name.
+                val u = drive.rename(recovered.uri, FILE)
+                recovered.copy(uri = u, name = FILE)
+            }
         val uri = existing?.uri ?: if (create) {
-            val u = drive.createFile(tree, dirId, "application/octet-stream", FILE)
+            val u = drive.createFile(tree, dir, "application/octet-stream", FILE)
             // Some providers may tweak the name; make sure it is exactly ours.
             if (drive.stat(u)?.first != FILE) drive.rename(u, FILE) else u
         } else null
@@ -72,15 +83,47 @@ class BackupIndex(
                     out.fd.sync()
                 }
             } ?: throw IOException("Cannot open backup index")
-        } catch (e: IllegalArgumentException) {
-            // Provider without append mode: read + rewrite the whole file.
-            val old = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-            context.contentResolver.openFileDescriptor(uri, "wt")?.use { pfd ->
+        } catch (e: Exception) {
+            if (!isAppendUnsupported(e)) throw e
+            appendByRewrite(uri, bytes)
+        }
+    }
+
+    /**
+     * For drives whose provider has no append mode. The old index is never truncated in place
+     * (a pulled cable at that moment would lose every record). Instead:
+     *  1. write old records + the new one to "index.jsonl.new" and sync it,
+     *  2. check its size,
+     *  3. delete the old index and give the new file the real name.
+     * A cut at step 1 or 2 leaves the old index untouched (the half-written ".new" is deleted next
+     * time). A cut between deleting and renaming leaves a complete ".new", which [indexFile]
+     * renames on the next run.
+     */
+    private fun appendByRewrite(uri: Uri, bytes: ByteArray) {
+        val resolver = context.contentResolver
+        val dir = dirId ?: throw IOException("Cannot find backup index folder on drive")
+        val old = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Cannot read backup index")
+        drive.list(tree, dir, includeHidden = true).filter { it.name == NEW_FILE }.forEach { drive.delete(it.uri) }
+        val tmp = drive.createFile(tree, dir, "application/octet-stream", NEW_FILE)
+        try {
+            resolver.openFileDescriptor(tmp, "w")?.use { pfd ->
                 FileOutputStream(pfd.fileDescriptor).use { out ->
                     out.write(old); out.write(bytes); out.flush(); out.fd.sync()
                 }
+            } ?: throw IOException("Cannot write backup index")
+            val written = drive.stat(tmp)?.second ?: -1L
+            if (written >= 0 && written != (old.size + bytes.size).toLong()) {
+                throw IOException("Backup index copy is incomplete ($written bytes)")
             }
+        } catch (e: Exception) {
+            drive.delete(tmp)
+            throw e
         }
+        if (!drive.delete(uri)) {
+            drive.delete(tmp)
+            throw IOException("Cannot replace backup index on drive")
+        }
+        fileUri = drive.rename(tmp, FILE)
     }
 
     companion object {
@@ -117,6 +160,21 @@ class BackupIndex(
 
         const val DIR = ".photo-backup"
         const val FILE = "index.jsonl"
+        /** The full copy written by a rewrite before it replaces [FILE]. */
+        const val NEW_FILE = "index.jsonl.new"
+
+        /**
+         * True when opening the index in append mode failed because the drive's provider does not
+         * support append ("wa"), as opposed to a real error such as an unplugged drive.
+         * Providers report this in different ways.
+         */
+        fun isAppendUnsupported(e: Throwable): Boolean = when (e) {
+            is IllegalArgumentException, is UnsupportedOperationException -> true
+            is java.io.FileNotFoundException -> e.message.orEmpty().let { m ->
+                m.contains("mode", ignoreCase = true) || m.contains("unsupported", ignoreCase = true)
+            }
+            else -> false
+        }
         val deviceName: String get() = "${Build.MANUFACTURER} ${Build.MODEL}"
     }
 }

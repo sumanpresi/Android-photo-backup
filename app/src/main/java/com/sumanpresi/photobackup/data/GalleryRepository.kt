@@ -103,6 +103,16 @@ class GalleryRepository(private val context: Context) {
 
     companion object {
         /**
+         * Most photos in one delete or trash request. Android sends the whole list in one system
+         * call, which fails (TransactionTooLargeException) above about 1 MB, roughly several
+         * thousand photos. Larger selections are split and confirmed batch by batch.
+         */
+        const val DELETE_BATCH_SIZE = 1000
+
+        fun <T> deleteBatches(items: List<T>, size: Int = DELETE_BATCH_SIZE): List<List<T>> =
+            if (items.isEmpty()) emptyList() else items.chunked(size)
+
+        /**
          * The photo exactly as stored. With "location in photos" permission Android gives the
          * original bytes including GPS coordinates; without it Android silently strips them.
          * Backups and all later fingerprint checks read through this same address.
