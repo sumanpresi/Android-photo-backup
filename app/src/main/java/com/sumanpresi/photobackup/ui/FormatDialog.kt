@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.sumanpresi.photobackup.data.eject.ShizukuEject
 import com.sumanpresi.photobackup.backup.BackupState
 import com.sumanpresi.photobackup.data.ActivityLog
 import com.sumanpresi.photobackup.data.DriveVolume
@@ -335,6 +336,8 @@ fun UsbFormatFlow(vm: AppViewModel) {
         is State.EjectFirst -> {
             val context = LocalContext.current
             var showForce by remember { mutableStateOf(false) }
+            // With Shizuku running, the app can eject the drive itself (data/eject/ShizukuEject).
+            val canEject = remember(s) { s.request.volumeUuid != null && ShizukuEject.isReady() }
             AlertDialog(
                 onDismissRequest = { c.dismiss() },
                 icon = { Icon(Icons.Filled.Eject, null, tint = Palette.Amber) },
@@ -344,6 +347,8 @@ fun UsbFormatFlow(vm: AppViewModel) {
                         Text(
                             (if (s.stillMounted) "Android still has ${s.request.driveLabel} mounted, so other apps may be using it.\n\n"
                             else "Android is still using ${s.request.driveLabel}. To format it safely, eject it in Android first, so no app is reading or writing it.\n\n") +
+                                (if (canEject) "Tap \"Eject it for me\" and the app ejects it through Shizuku, then goes on. Don't unplug it.\n\nOr do it yourself: "
+                                else "") +
                                 "1. Tap \"Open storage settings\".\n2. Choose the USB drive and tap Unmount (or Eject). Don't unplug it.\n3. Come back here and tap \"I've ejected it\".",
                         )
                         if (showForce) Text(
@@ -355,11 +360,14 @@ fun UsbFormatFlow(vm: AppViewModel) {
                 },
                 confirmButton = {
                     Column(horizontalAlignment = Alignment.End) {
-                        Button(onClick = {
+                        if (canEject) Button(onClick = { vm.ejectForFormat(s.request) }) { Text("Eject it for me") }
+                        val openSettings = {
                             for (intent in vm.ejectIntents()) {
                                 try { context.startActivity(intent); break } catch (_: Exception) { }
                             }
-                        }) { Text("Open storage settings") }
+                        }
+                        if (canEject) TextButton(onClick = openSettings) { Text("Open storage settings") }
+                        else Button(onClick = openSettings) { Text("Open storage settings") }
                         TextButton(onClick = { c.continueAfterEject(s.request) }) { Text("I've ejected it") }
                         if (!showForce) TextButton(onClick = { showForce = true }) { Text("Format without ejecting…", color = Palette.TextDim) }
                         else TextButton(onClick = { c.formatWithoutEjecting(s.request) }) { Text("Format without ejecting", color = InfoRed) }

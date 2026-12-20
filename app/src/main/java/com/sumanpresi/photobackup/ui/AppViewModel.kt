@@ -32,6 +32,7 @@ import com.sumanpresi.photobackup.data.PhotoEditor
 import com.sumanpresi.photobackup.data.PreDeleteCheck
 import com.sumanpresi.photobackup.data.StallGuard
 import com.sumanpresi.photobackup.data.Verification
+import com.sumanpresi.photobackup.data.eject.ShizukuEject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -58,7 +59,10 @@ sealed interface Dialog {
     data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
     /** Result of the re-check on the drive, shown before Android's delete dialog. */
     data class RecheckDone(val verified: List<Long>, val kept: Int, val driveLabel: String, val permanently: Boolean) : Dialog
-    data object Eject : Dialog
+    /** Eject [drive]. [shizukuReady]: the app can unmount it itself through Shizuku. */
+    data class Eject(val drive: DriveVolume, val shizukuReady: Boolean, val notReadyReason: String?) : Dialog
+    /** The app could not eject [drive] by itself; the user ejects it in Android's settings. */
+    data class EjectManually(val drive: DriveVolume, val tip: String?, val offerShizuku: Boolean) : Dialog
     data class Format(val drive: DriveVolume) : Dialog
     data object NewFolder : Dialog
     data class Message(val title: String, val text: String) : Dialog
@@ -696,16 +700,82 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ================= eject =================
+    /** Opens the eject dialog for [d], checking first (no prompt) whether Shizuku can do it. */
+    fun askEject(d: DriveVolume) {
+        val reason = ShizukuEject.notReadyReason(ctx)
+        dialog = Dialog.Eject(d, shizukuReady = reason == null, notReadyReason = reason)
+    }
+
     /**
-     * Android does not allow ordinary apps to unmount a drive (only the system can). The best an
-     * app can do is make sure everything is written (each photo is already synced to the drive),
-     * then open the system screen where "Unmount/Eject" is one tap.
+     * Ejects [d] by itself, the way FoldDesk OS does: stop using the drive, flush writes ("sync"),
+     * then unmount it through Shizuku ("sm unmount") and wait until Android reports it unmounted.
+     * Only then does it say it is safe to unplug. Otherwise the user ejects it in Android's settings.
+     */
+    fun ejectNow(d: DriveVolume) {
+        if (workRunning || progress.value.state == BackupState.RUNNING) { askEject(d); return }
+        dialog = null
+        releaseDrive(d.uuid)
+        viewModelScope.launch {
+            busyText = "Ejecting ${d.label}…"
+            val reason = withContext(Dispatchers.IO) {
+                ShizukuEject.flush()
+                runCatching { ShizukuEject.unmount(ctx, d.uuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
+            }
+            busyText = null
+            if (reason == ShizukuEject.OK) {
+                log(com.sumanpresi.photobackup.data.ActivityLog.Level.OK, "Ejected ${d.label}")
+                dialog = Dialog.Message("Safe to unplug", "${d.label} is unmounted. You can unplug it now.")
+            } else {
+                log(com.sumanpresi.photobackup.data.ActivityLog.Level.WARN, "Could not eject ${d.label} by itself ($reason)")
+                dialog = Dialog.EjectManually(d, ShizukuEject.tipFor(reason), ShizukuEject.offersShizuku(reason))
+            }
+            refreshDrives()
+        }
+    }
+
+    /**
+     * Ejects the drive that is about to be formatted, through Shizuku, then lets the format go on.
+     * The format flow checks again that Android no longer has the drive mounted, and if it still
+     * does, keeps asking the user to eject it in Android's settings.
+     */
+    fun ejectForFormat(request: com.sumanpresi.photobackup.data.format.UsbFormatController.Request) {
+        releaseDrive(request.volumeUuid)
+        viewModelScope.launch {
+            busyText = "Ejecting ${request.driveLabel}…"
+            val reason = withContext(Dispatchers.IO) {
+                ShizukuEject.flush()
+                runCatching { ShizukuEject.unmount(ctx, request.volumeUuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
+            }
+            busyText = null
+            if (reason == ShizukuEject.OK) log(com.sumanpresi.photobackup.data.ActivityLog.Level.OK, "Ejected ${request.driveLabel} before formatting")
+            else log(com.sumanpresi.photobackup.data.ActivityLog.Level.WARN, "Could not eject ${request.driveLabel} by itself ($reason)")
+            // Still mounted: the format flow says so and offers Android's storage settings.
+            usbFormat.continueAfterEject(request)
+            refreshDrives()
+        }
+    }
+
+    /** Stops showing files from the drive [uuid] (so this app has nothing open there) before ejecting it. */
+    private fun releaseDrive(uuid: String?) {
+        if (uuid == null || openDriveUuid != uuid) return
+        openDriveUuid = null
+        tree = null
+        entries = emptyList()
+        if (stack.any { it is Screen.Browse || it is Screen.Viewer || it is Screen.Editor }) goHome()
+    }
+
+    /**
+     * Fallback when Shizuku can't eject: everything is already written (each photo is synced to
+     * the drive), so open the system screen where "Unmount/Eject" is one tap.
      */
     fun ejectIntents(): List<Intent> = listOf(
         Intent(Settings.ACTION_MEMORY_CARD_SETTINGS),
         Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
         Intent(Settings.ACTION_SETTINGS),
     ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    /** Opens Shizuku (to start it), or its download page when it isn't installed. */
+    fun shizukuIntent(): Intent = ShizukuEject.shizukuIntent(ctx)
 
     // ================= editing =================
     fun saveEdit(entry: DocEntry, rotation: Int, crop: android.graphics.RectF, onDone: (Boolean, String) -> Unit) {
