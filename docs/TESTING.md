@@ -13,7 +13,7 @@ Before you start, copy the test album somewhere else as well (for example to a c
 - [ ] A photo's details on the computer still show the GPS location.
 
 ## Interruptions (the important ones)
-- [ ] **Unplug the drive in the middle of a backup.** The app should say "paused". Plug it back in → Resume. Afterwards: no broken photos, no duplicates, and the count matches.
+- [ ] **Unplug the drive in the middle of a backup.** The app should say "paused" (at the latest about a minute later, if the drive stops answering instead of failing). Plug it back in → Resume. Afterwards: no broken photos, no duplicates, and the count matches.
 - [ ] **Full drive:** use a nearly full stick. The app should warn before starting or pause with "drive is full". Nothing half-written should remain (hidden `.pbtmp-…` files are cleaned up on the next run).
 - [ ] **Fold/unfold and switch apps** during a backup. It keeps going, and the notification shows progress.
 - [ ] **Restart the phone** during a backup. Open the app → "Unfinished backup" → Resume completes it.
@@ -32,6 +32,8 @@ Before you start, copy the test album somewhere else as well (for example to a c
 ## Deleting from the phone (test album only!)
 - [ ] After a backup, choose "Move to Trash". Android asks to confirm. Only the test album's photos go, and they can be restored from Gallery → Trash.
 - [ ] Unplug the drive, then try "Free up phone space…". It must refuse and delete nothing.
+- [ ] Delete after a backup: the app first shows "Re-checking the drive before deleting… photo N of M", then a "Re-check finished" result with how many are identical. Only after you confirm there does Android ask.
+- [ ] In the viewer, tap Delete on a backed-up photo with the drive plugged in: it says "Checked just now: … identical copy". Unplug the drive and try again: it says the photo is NOT backed up.
 - [ ] Photos that were not selected for the backup are never offered for deletion.
 - [ ] Back up a test album of more than 1,000 photos (copies of the same few pictures are fine), then choose "Move to Trash". Android asks to confirm once per batch of 1,000. Cancel the second batch: only the first 1,000 go, and the app says how many were removed.
 
@@ -42,7 +44,7 @@ Before you start, copy the test album somewhere else as well (for example to a c
 ## Format (use a spare USB stick with nothing you need on it)
 - [ ] External Storage → Format: tapping each red **i** shows what the file system means.
 - [ ] Start stays disabled until "I understand" is ticked, and while a backup is running.
-- [ ] Start → Android asks to allow USB access → the "Erase this drive now?" step names the right stick.
+- [ ] Start → the app asks you to eject the drive first. Tap "I've ejected it" without ejecting: it says the drive is still in use. Eject it in Settings (Unmount, don't unplug), come back, tap "I've ejected it" → Android asks to allow USB access → the "Erase this drive now?" step names the right stick.
 - [ ] Quick format as exFAT finishes in seconds; after unplug/replug the phone shows the drive with the new label and it is empty.
 - [ ] Repeat as FAT32. The drive also opens on a Windows PC or Mac.
 - [ ] Full format (Quick Format unticked) shows progress; "Stop wiping" ends early and the drive still works.

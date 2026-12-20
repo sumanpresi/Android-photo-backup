@@ -30,6 +30,7 @@ import com.sumanpresi.photobackup.data.GalleryRepository
 import com.sumanpresi.photobackup.data.LocalPhoto
 import com.sumanpresi.photobackup.data.PhotoEditor
 import com.sumanpresi.photobackup.data.PreDeleteCheck
+import com.sumanpresi.photobackup.data.StallGuard
 import com.sumanpresi.photobackup.data.Verification
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -55,6 +56,8 @@ sealed interface Dialog {
     data class AlreadyBackedUp(val already: Int, val newCount: Int, val newBytes: Long, val lastTime: Long) : Dialog
     data class NotEnoughSpace(val need: Long, val free: Long) : Dialog
     data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
+    /** Result of the re-check on the drive, shown before Android's delete dialog. */
+    data class RecheckDone(val verified: List<Long>, val kept: Int, val driveLabel: String, val permanently: Boolean) : Dialog
     data object Eject : Dialog
     data class Format(val drive: DriveVolume) : Dialog
     data object NewFolder : Dialog
@@ -280,7 +283,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val keys = HashSet<String>()
             val counts = list.mapNotNull { d ->
                 val t = d.treeUri ?: return@mapNotNull null
-                val idx = runCatching { if (drive.isReachable(t)) BackupIndex(ctx, drive, t).load() else null }.getOrNull()
+                val idx = runCatching {
+                    StallGuard.run("reading the backup record", idleMs = 20_000) { if (drive.isReachable(t)) BackupIndex(ctx, drive, t).load() else null }
+                }.getOrNull()
                 idx?.let { keys.addAll(it.keys) }
                 if (d.uuid != null && idx != null) d.uuid to idx.size else null
             }.toMap()
@@ -323,7 +328,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openDriveUuid = drive.treeRootId(t).substringBefore(':')
         if (!inline) push(Screen.Browse(forBackup))
         if (forBackup) viewModelScope.launch(Dispatchers.IO) {
-            val idx = runCatching { BackupIndex(ctx, drive, t).load() }.getOrDefault(emptyMap())
+            val idx = runCatching { StallGuard.run("reading the backup record") { BackupIndex(ctx, drive, t).load() } }.getOrDefault(emptyMap())
             if (idx.isNotEmpty()) {
                 val last = idx.values.maxBy { it.time }
                 withContext(Dispatchers.Main) { dialog = Dialog.PreviousBackupFound(idx.size, last.time, last.device) }
@@ -336,7 +341,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = crumbs.lastOrNull()?.docId ?: return
         viewModelScope.launch {
             loadingFolder = true
-            val result = withContext(Dispatchers.IO) { runCatching { drive.list(t, id) } }
+            val result = runCatching { StallGuard.run("opening the folder") { drive.list(t, id) } }
             entries = result.getOrDefault(emptyList())
             loadingFolder = false
             if (result.isFailure) dialog = Dialog.Message(
@@ -381,7 +386,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (chosen.isEmpty()) { dialog = Dialog.Message("No photos selected", "Go back and choose photos first."); return }
         viewModelScope.launch {
             busyText = "Checking the drive for earlier backups…"
-            val check = withContext(Dispatchers.IO) { runCatching { checkAlreadyOnDrive(t, chosen) } }
+            val check = runCatching { StallGuard.run("checking the drive for earlier backups") { act -> checkAlreadyOnDrive(t, chosen, act) } }
             busyText = null
             val (alreadyIds, lastTime) = check.getOrElse {
                 dialog = Dialog.Message("Drive not readable", it.message ?: "Plug the drive in again and retry.")
@@ -389,7 +394,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             val newOnes = chosen.filter { it.id !in alreadyIds }
             val newBytes = newOnes.sumOf { it.size }
-            val free = withContext(Dispatchers.IO) { drive.freeBytes(t) }
+            val free = runCatching { StallGuard.run("reading the free space", idleMs = 20_000) { drive.freeBytes(t) } }.getOrNull()
             when {
                 alreadyIds.isNotEmpty() ->
                     dialog = Dialog.AlreadyBackedUp(alreadyIds.size, newOnes.size, newBytes, lastTime)
@@ -406,7 +411,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = dialog as? Dialog.AlreadyBackedUp
         dialog = null
         viewModelScope.launch {
-            val free = withContext(Dispatchers.IO) { drive.freeBytes(t) }
+            val free = runCatching { StallGuard.run("reading the free space", idleMs = 20_000) { drive.freeBytes(t) } }.getOrNull()
             if (d != null && free != null && free < d.newBytes + SAFETY_MARGIN) dialog = Dialog.NotEnoughSpace(d.newBytes, free)
             else startJob(chosen)
         }
@@ -416,7 +421,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Quick look (names and sizes only) for the popup. It decides nothing: the backup itself
      * re-checks fingerprints before skipping any photo.
      */
-    private fun checkAlreadyOnDrive(t: Uri, chosen: List<LocalPhoto>): Pair<Set<Long>, Long> {
+    private fun checkAlreadyOnDrive(t: Uri, chosen: List<LocalPhoto>, act: StallGuard.Activity): Pair<Set<Long>, Long> {
         val index = BackupIndex(ctx, drive, t).load()
         if (index.isEmpty()) return emptySet<Long>() to 0L
         val rootId = drive.treeRootId(t)
@@ -425,6 +430,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val out = HashSet<Long>()
         var last = 0L
         for (p in chosen) {
+            act.tick()
             val rec = index[p.key] ?: continue
             val dir = rec.dest.substringBeforeLast('/', "")
             val folder = drive.resolvePath(t, rootId, dir, false, dirCache) ?: continue
@@ -528,32 +534,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteFromPhone(ids: List<Long>, driveTree: Uri, permanently: Boolean) {
         dialog = null
         viewModelScope.launch {
-            busyText = "Checking the copies on the drive…"
-            val safe = runCatching { verifyOnDrive(ids, driveTree) }
+            // STEP 1 of 2: re-check every photo on the drive, right now, before anything is deleted.
+            val label = runCatching { drive.describeTree(driveTree) }.getOrDefault("the drive")
+            busyText = "Re-checking the drive before deleting…"
+            val safe = runCatching { recheckOnDrive(ids, driveTree) }
             busyText = null
             val ok = safe.getOrElse {
-                dialog = Dialog.Message("Not deleted", "The drive could not be checked (${it.message}). Nothing was deleted from your phone.")
+                log(com.sumanpresi.photobackup.data.ActivityLog.Level.WARN, "Re-check before deleting failed (${it.message}). Nothing was deleted.")
+                dialog = Dialog.Message("Not deleted", "The drive could not be re-checked (${it.message}). Nothing was deleted from your phone.")
                 return@launch
             }
+            log(
+                com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
+                "Re-checked ${ids.distinct().size} photos on $label before deleting: ${ok.size} verified, ${ids.distinct().size - ok.size} kept on the phone",
+            )
             if (ok.isEmpty()) {
-                dialog = Dialog.Message("Not deleted", "The copies could not be confirmed on the drive, so nothing was deleted. Is the drive plugged in?")
+                dialog = Dialog.Message("Not deleted", "No copy could be confirmed on $label just now, so nothing was deleted. Is the drive plugged in?")
                 return@launch
             }
-            if (ok.size < ids.size) {
-                dialog = Dialog.Message(
-                    "Some photos kept",
-                    "${ids.size - ok.size} photo(s) could not be confirmed on the drive and will stay on your phone.",
-                )
-            }
-            val byId = photos.associateBy { it.id }
-            deleteBatches.clear()
-            deleteBatches.addAll(GalleryRepository.deleteBatches(ok.mapNotNull { byId[it] }))
-            deleteBatchCount = deleteBatches.size
-            deletePermanently = permanently
-            confirmedCount = 0
-            shownBatchSize = 0
-            launchNextDeleteBatch()
+            // STEP 2 of 2 happens only after the user has seen the result: see deleteVerified().
+            dialog = Dialog.RecheckDone(ok, ids.distinct().size - ok.size, label, permanently)
         }
+    }
+
+    /** After the re-check: hands only the photos that passed it to Android's delete dialog. */
+    fun deleteVerified(verified: List<Long>, permanently: Boolean) {
+        dialog = null
+        val byId = photos.associateBy { it.id }
+        deleteBatches.clear()
+        deleteBatches.addAll(GalleryRepository.deleteBatches(verified.mapNotNull { byId[it] }))
+        deleteBatchCount = deleteBatches.size
+        deletePermanently = permanently
+        confirmedCount = 0
+        shownBatchSize = 0
+        launchNextDeleteBatch()
     }
 
     /**
@@ -577,36 +591,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Before anything is deleted from the phone, every photo is checked again, one by one:
-     * the copy must still be on the drive with the recorded size, and the SHA-256 fingerprint
-     * of the copy AND of the phone's photo must both equal the fingerprint recorded at backup
-     * time. Photos that fail any check are simply left on the phone.
+     * THE RE-CHECK BEFORE DELETING. Runs immediately before photos are offered to Android's delete
+     * dialog, every time, for every photo. A photo passes only if, right now:
+     *  - the drive is connected and its backup record knows the photo,
+     *  - the copy is still on the drive with the recorded size, and
+     *  - the SHA-256 fingerprint of the copy on the drive AND of the photo on the phone both equal the
+     *    fingerprint recorded when it was backed up (both files are read in full).
+     * The rules are in [PreDeleteCheck] (tested in PreDeleteCheckTest). Every drive access goes
+     * through [StallGuard], so a drive that stops answering ends the check with an error (and
+     * nothing is deleted) instead of freezing the app. Returns the ids that passed.
      */
-    private suspend fun verifyOnDrive(ids: List<Long>, t: Uri): List<Long> = withContext(Dispatchers.IO) {
+    private suspend fun recheckOnDrive(ids: List<Long>, t: Uri, showProgress: Boolean = true): List<Long> {
         val byId = photos.associateBy { it.id }
-        if (!drive.isReachable(t)) throw IllegalStateException("drive not connected")
+        val reachable = runCatching { StallGuard.run("checking the drive", idleMs = 20_000) { drive.isReachable(t) } }.getOrDefault(false)
+        if (!reachable) throw IllegalStateException("the drive is not connected")
         val rootId = drive.treeRootId(t)
         val dirCache = HashMap<String, String>()
         val listings = HashMap<String, Map<String, DocEntry>>()
         val resolver = ctx.contentResolver
         val source = object : PreDeleteCheck.Source {
-            override fun records() = BackupIndex(ctx, drive, t).load()
-            override fun driveCopy(dest: String): PreDeleteCheck.DriveCopy? {
-                val folder = drive.resolvePath(t, rootId, dest.substringBeforeLast('/', ""), false, dirCache) ?: return null
+            override suspend fun records() = StallGuard.run("reading the backup record") { BackupIndex(ctx, drive, t).load() }
+            override suspend fun driveCopy(dest: String): PreDeleteCheck.DriveCopy? = StallGuard.run("looking for the copy") {
+                val folder = drive.resolvePath(t, rootId, dest.substringBeforeLast('/', ""), false, dirCache) ?: return@run null
                 val files = listings.getOrPut(folder) { drive.list(t, folder, includeHidden = true).associateBy { it.name.lowercase() } }
-                val f = files[dest.substringAfterLast('/').lowercase()] ?: return null
-                return PreDeleteCheck.DriveCopy(f.size) { resolver.openInputStream(f.uri)?.use { Verification.sha256(it) } }
+                val f = files[dest.substringAfterLast('/').lowercase()] ?: return@run null
+                PreDeleteCheck.DriveCopy(f.size) {
+                    StallGuard.run("reading the copy") { act -> resolver.openInputStream(f.uri)?.use { Verification.sha256(it) { act.tick() } } }
+                }
             }
-            override fun phoneSha256(id: Long): String? {
+            override suspend fun phoneSha256(id: Long): String? {
                 val p = byId[id] ?: return null
-                return resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) }
+                return StallGuard.run("reading the photo") { act ->
+                    resolver.openInputStream(GalleryRepository.originalUri(ctx, id, p.mime))?.use { Verification.sha256(it) { act.tick() } }
+                }
             }
         }
         val candidates = ids.mapNotNull { id -> byId[id]?.let { PreDeleteCheck.Candidate(id, it.key) } }
-        PreDeleteCheck.verified(candidates, source) { i, n ->
-            // Screen state is changed on the main thread only.
-            withContext(Dispatchers.Main) { busyText = "Checking fingerprints: photo $i of $n…" }
+        return PreDeleteCheck.verified(candidates, source) { i, n ->
+            if (showProgress) withContext(Dispatchers.Main) {
+                busyText = "Re-checking the drive before deleting\nPhoto $i of $n: copy present, size and SHA-256 on drive and phone…"
+            }
         }
+    }
+
+    /**
+     * For deleting a single photo from the viewer: the name of a connected drive that holds a
+     * verified copy of [p] right now (same re-check as above), or null if none does.
+     */
+    suspend fun verifiedCopyOn(p: LocalPhoto): String? {
+        for (d in drives) {
+            val t = d.treeUri ?: continue
+            val passed = runCatching { recheckOnDrive(listOf(p.id), t, showProgress = false).isNotEmpty() }.getOrDefault(false)
+            if (passed) return d.label
+        }
+        return null
     }
 
     fun onDeleteResult(ok: Boolean) {

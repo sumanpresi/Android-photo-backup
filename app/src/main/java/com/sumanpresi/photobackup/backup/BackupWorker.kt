@@ -29,6 +29,7 @@ import com.sumanpresi.photobackup.data.BackupIndex
 import com.sumanpresi.photobackup.data.DocEntry
 import com.sumanpresi.photobackup.data.DriveRepository
 import com.sumanpresi.photobackup.data.GalleryRepository
+import com.sumanpresi.photobackup.data.StallGuard
 import com.sumanpresi.photobackup.data.Verification
 import com.sumanpresi.photobackup.data.backupKey
 import com.sumanpresi.photobackup.data.uniqueName
@@ -99,9 +100,16 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         BackupBus.update(p)
 
         try {
-            if (!drive.isReachable(job.tree)) throw Pause("The drive is not connected. Plug it in and tap Resume.")
+            if (!reachable(job.tree)) throw Pause("The drive is not connected. Plug it in and tap Resume.")
             val index = BackupIndex(applicationContext, drive, job.tree)
-            val known = runCatching { index.load() }.getOrDefault(emptyMap())
+            val known = try {
+                StallGuard.run("reading the backup record") { index.load() }
+            } catch (e: StallGuard.DriveStalled) {
+                throw Pause(STALLED)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyMap()
+            }
             val rootId = drive.treeRootId(job.tree)
             val destDirs = HashMap<String, String>()
             val rootDirs = HashMap<String, String>()
@@ -126,19 +134,30 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 if (rec != null) {
                     val dir = rec.dest.substringBeforeLast('/', "")
                     val name = rec.dest.substringAfterLast('/')
-                    val folderId = runCatching { drive.resolvePath(job.tree, rootId, dir, false, rootDirs) }.getOrNull()
-                    val onDrive = folderId?.let { listing(it)[name.lowercase()] }
-                    val verified = onDrive != null && onDrive.size == rec.size && runCatching {
-                        p = p.copy(currentName = "Checking ${item.name}")
-                        publish(p)
-                        Verification.isVerifiedCopy(
-                            recordSha = rec.sha256,
-                            recordSize = rec.size,
-                            phoneSha = sha256(sourceUri(item), source = true),
-                            driveSha = sha256(onDrive.uri, source = false),
-                            driveSize = onDrive.size,
-                        )
-                    }.getOrElse { if (it is CancellationException) throw it else false }
+                    p = p.copy(currentName = "Checking ${item.name}")
+                    publish(p)
+                    val verified = try {
+                        StallGuard.run("checking ${item.name}") { act ->
+                            val folderId = runCatching { drive.resolvePath(job.tree, rootId, dir, false, rootDirs) }.getOrNull()
+                            act.tick()
+                            val onDrive = folderId?.let { listing(it)[name.lowercase()] }
+                            act.tick()
+                            onDrive != null && onDrive.size == rec.size && runCatching {
+                                Verification.isVerifiedCopy(
+                                    recordSha = rec.sha256,
+                                    recordSize = rec.size,
+                                    phoneSha = sha256(sourceUri(item), source = true, act),
+                                    driveSha = sha256(onDrive.uri, source = false, act),
+                                    driveSize = onDrive.size,
+                                )
+                            }.getOrElse { if (it is java.io.InterruptedIOException) throw it else false }
+                        }
+                    } catch (e: StallGuard.DriveStalled) {
+                        throw Pause(STALLED)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        false
+                    }
                     if (verified) {
                         store.markDone(DoneEntry(item.id, ItemStatus.ALREADY_ON_DRIVE, rec.dest, ""))
                         p = p.count(ItemStatus.ALREADY_ON_DRIVE).advance(item.size)
@@ -151,23 +170,31 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     attempt++
                     var attemptBytes = 0L
                     try {
-                        val folderId = drive.resolvePath(job.tree, job.destDocId, item.relativePath, true, destDirs)!!
-                        val files = listing(folderId)
-                        val outcome = copyOne(item, job.tree, folderId, files) { n ->
-                            attemptBytes += n
-                            p = p.copy(bytesDone = p.bytesDone + n); publish(p)
+                        // All drive work for this photo runs under the stall guard: if the drive stops
+                        // answering (pulled out, failing card), the backup pauses instead of hanging.
+                        val (status, dest) = StallGuard.run("copying ${item.name}") { act ->
+                            val folderId = drive.resolvePath(job.tree, job.destDocId, item.relativePath, true, destDirs)!!
+                            act.tick()
+                            val files = listing(folderId)
+                            act.tick()
+                            val outcome = copyOne(item, job.tree, folderId, files, act) { n ->
+                                attemptBytes += n
+                                p = p.copy(bytesDone = p.bytesDone + n); publish(p)
+                            }
+                            val (name, sha, status) = when (outcome) {
+                                is Outcome.Copied -> Triple(outcome.name, outcome.sha, ItemStatus.COPIED)
+                                is Outcome.AlreadyThere -> Triple(outcome.name, outcome.sha, ItemStatus.ALREADY_ON_DRIVE)
+                            }
+                            val dest = listOf(job.destPath, item.relativePath, name).filter { it.isNotBlank() }.joinToString("/")
+                            act.tick()
+                            index.append(
+                                BackupIndex.Record(
+                                    key, sha, item.size, "${item.relativePath}/${item.name}", dest,
+                                    System.currentTimeMillis(), BackupIndex.deviceName,
+                                ),
+                            )
+                            status to dest
                         }
-                        val (name, sha, status) = when (outcome) {
-                            is Outcome.Copied -> Triple(outcome.name, outcome.sha, ItemStatus.COPIED)
-                            is Outcome.AlreadyThere -> Triple(outcome.name, outcome.sha, ItemStatus.ALREADY_ON_DRIVE)
-                        }
-                        val dest = listOf(job.destPath, item.relativePath, name).filter { it.isNotBlank() }.joinToString("/")
-                        index.append(
-                            BackupIndex.Record(
-                                key, sha, item.size, "${item.relativePath}/${item.name}", dest,
-                                System.currentTimeMillis(), BackupIndex.deviceName,
-                            ),
-                        )
                         store.markDone(DoneEntry(item.id, status, dest, ""))
                         p = if (status == ItemStatus.COPIED) p.count(status).copy(processed = p.processed + 1)
                         else p.count(status).advance(item.size)
@@ -179,9 +206,12 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         store.markDone(DoneEntry(item.id, ItemStatus.SOURCE_MISSING, "", e.message ?: ""))
                         p = p.count(ItemStatus.SOURCE_MISSING).advance(item.size)
                         break
+                    } catch (e: StallGuard.DriveStalled) {
+                        p = p.copy(bytesDone = p.bytesDone - attemptBytes)
+                        throw Pause(STALLED)
                     } catch (e: Exception) {
                         p = p.copy(bytesDone = p.bytesDone - attemptBytes)
-                        if (!drive.isReachable(job.tree)) {
+                        if (!reachable(job.tree)) {
                             throw Pause("The drive was disconnected while copying ${item.name}. Nothing was lost: plug it back in and tap Resume.")
                         }
                         if (isNoSpace(e)) throw Pause("The drive is full. Free up space on it (or choose another drive) and tap Resume.")
@@ -246,11 +276,13 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private fun BackupProgress.advance(bytes: Long) = copy(processed = processed + 1, bytesDone = bytesDone + bytes)
 
-    private suspend fun copyOne(
+    /** Copies one photo. Runs on a [StallGuard] thread: it reports progress through [act]. */
+    private fun copyOne(
         item: JobItem,
         tree: Uri,
         folderId: String,
         files: MutableMap<String, DocEntry>,
+        act: StallGuard.Activity,
         onBytes: (Long) -> Unit,
     ): Outcome {
         val src = sourceUri(item)
@@ -258,14 +290,15 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Same name already there with the same size? Compare contents before deciding.
         val sameName = files[item.name.lowercase()]
         if (sameName != null && !sameName.isDir && sameName.size == item.size) {
-            val srcSha = sha256(src, source = true)
-            if (sha256(sameName.uri, source = false) == srcSha) return Outcome.AlreadyThere(sameName.name, srcSha)
+            val srcSha = sha256(src, source = true, act)
+            if (sha256(sameName.uri, source = false, act) == srcSha) return Outcome.AlreadyThere(sameName.name, srcSha)
         }
         val target = uniqueName(item.name, files.keys)
 
         val tmpName = ".pbtmp-${item.id}"
         files[tmpName.lowercase()]?.let { drive.delete(it.uri); files.remove(tmpName.lowercase()) }
         val tmp = drive.createFile(tree, folderId, "application/octet-stream", tmpName)
+        act.tick()
         var committed = false
         try {
             val md = MessageDigest.getInstance("SHA-256")
@@ -281,7 +314,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     FileOutputStream(it.fileDescriptor).use { out ->
                         val buf = ByteArray(BUFFER)
                         while (true) {
-                            currentCoroutineContext().ensureActive()
+                            act.tick()
                             val n = din.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -290,6 +323,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         out.flush()
                         out.fd.sync() // make sure the bytes are physically on the drive
+                        act.tick()
                     }
                 }
             }
@@ -297,11 +331,13 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
             val written = drive.stat(tmp)?.second ?: -1
             if (written >= 0 && written != copied) throw VerifyFailed("Size on drive does not match ($written vs $copied bytes)")
-            val dstSha = sha256(tmp, source = false)
+            val dstSha = sha256(tmp, source = false, act)
             if (dstSha != srcSha) throw VerifyFailed("Checksum on drive does not match")
 
+            act.tick()
             val finalUri = drive.rename(tmp, target)
             committed = true
+            act.tick()
             val finalName = drive.stat(finalUri)?.first?.takeIf { it.isNotEmpty() } ?: target
             files[finalName.lowercase()] = DocEntry(
                 android.provider.DocumentsContract.getDocumentId(finalUri), finalUri, finalName, item.mime, copied, System.currentTimeMillis(),
@@ -318,7 +354,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      */
     private fun sourceUri(item: JobItem): Uri = GalleryRepository.originalUri(applicationContext, item.id, item.mime)
 
-    private suspend fun sha256(uri: Uri, source: Boolean): String {
+    private fun sha256(uri: Uri, source: Boolean, act: StallGuard.Activity): String {
         val md = MessageDigest.getInstance("SHA-256")
         val input = try {
             resolver.openInputStream(uri)
@@ -328,13 +364,22 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         input.use {
             val buf = ByteArray(BUFFER)
             while (true) {
-                currentCoroutineContext().ensureActive()
+                act.tick()
                 val n = it.read(buf)
                 if (n < 0) break
                 md.update(buf, 0, n)
             }
         }
         return md.digest().toHex()
+    }
+
+    /** True if the drive answers within a short time. A drive that doesn't answer counts as gone. */
+    private suspend fun reachable(tree: Uri): Boolean = try {
+        StallGuard.run("checking that the drive is connected", idleMs = 20_000) { drive.isReachable(tree) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
     /** True when Android stopped this work because the daily foreground-service time ran out. */
@@ -420,6 +465,8 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val NOTIFICATION_ID = 8081
         private const val RESULT_NOTIFICATION_ID = 8082
         private const val BUFFER = 256 * 1024
+        private const val STALLED = "The drive stopped responding, so the backup was paused. Nothing was lost. " +
+            "Unplug the drive, plug it back in and tap Resume."
 
         /** Starts (or resumes) the saved job. */
         fun start(context: Context) {
