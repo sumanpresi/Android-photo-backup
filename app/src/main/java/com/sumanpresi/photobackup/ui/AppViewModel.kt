@@ -739,6 +739,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * does, keeps asking the user to eject it in Android's settings.
      */
     fun ejectForFormat(request: com.sumanpresi.photobackup.data.format.UsbFormatController.Request) {
+        // Android stops every app that still has files open on a drive it unmounts. During a backup
+        // that would be this app, in the middle of a copy, so never eject while one runs.
+        if (workRunning || progress.value.state == BackupState.RUNNING) {
+            dialog = Dialog.Message("A backup is running", "The backup is writing to ${request.driveLabel}. Stop it or let it finish, then format.")
+            return
+        }
         releaseDrive(request.volumeUuid)
         viewModelScope.launch {
             busyText = "Ejecting ${request.driveLabel}…"
@@ -746,12 +752,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ShizukuEject.flush()
                 runCatching { ShizukuEject.unmount(ctx, request.volumeUuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
             }
+            if (reason == ShizukuEject.OK) {
+                // Android's own volume list can lag a moment behind "sm"; give it up to 5 s, so the
+                // format flow below doesn't wrongly report the drive as still mounted.
+                withContext(Dispatchers.IO) {
+                    repeat(10) {
+                        if (!isStillMounted(request.volumeUuid)) return@withContext
+                        Thread.sleep(500)
+                    }
+                }
+            }
             busyText = null
             if (reason == ShizukuEject.OK) log(com.sumanpresi.photobackup.data.ActivityLog.Level.OK, "Ejected ${request.driveLabel} before formatting")
             else log(com.sumanpresi.photobackup.data.ActivityLog.Level.WARN, "Could not eject ${request.driveLabel} by itself ($reason)")
             // Still mounted: the format flow says so and offers Android's storage settings.
             usbFormat.continueAfterEject(request)
             refreshDrives()
+        }
+    }
+
+    /** True while Android still lists the volume [uuid] as mounted. */
+    private fun isStillMounted(uuid: String?): Boolean {
+        val sm = ctx.getSystemService(android.os.storage.StorageManager::class.java) ?: return false
+        return sm.storageVolumes.any {
+            it.isRemovable && it.state == android.os.Environment.MEDIA_MOUNTED && (uuid == null || it.uuid == uuid)
         }
     }
 
