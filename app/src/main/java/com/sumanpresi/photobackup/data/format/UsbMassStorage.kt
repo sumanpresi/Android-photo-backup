@@ -39,6 +39,8 @@ class UsbMassStorage private constructor(
         private const val TIMEOUT = 15_000
         private const val CHUNK = 16 * 1024
         private const val MAX_BYTES_PER_COMMAND = 64 * 1024
+        /** Empty transfers in a row before the drive counts as gone. */
+        private const val MAX_STALLS = 3
 
         fun isMassStorage(i: UsbInterface) =
             i.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE &&
@@ -157,7 +159,7 @@ class UsbMassStorage private constructor(
         while (done < blocks) {
             val n = minOf(per, blocks - done)
             val buf = ByteArray(n * blockSize)
-            check(command(rw10(0x28, lba + done, n), buf.size, true, buf), "read from the drive")
+            check(command(rw(read = true, lba = lba + done, blocks = n), buf.size, true, buf), "read from the drive")
             System.arraycopy(buf, 0, out, done * blockSize, buf.size)
             done += n
         }
@@ -174,7 +176,7 @@ class UsbMassStorage private constructor(
             val n = minOf(per, blocks - done)
             val off = done * blockSize
             val buf = if (off == 0 && n == blocks) data else data.copyOfRange(off, off + n * blockSize)
-            check(command(rw10(0x2A, lba + done, n), buf.size, false, buf), "write to the drive")
+            check(command(rw(read = false, lba = lba + done, blocks = n), buf.size, false, buf), "write to the drive")
             done += n
         }
     }
@@ -184,10 +186,19 @@ class UsbMassStorage private constructor(
         command(byteArrayOf(0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0, false, null, timeout = 120_000)
     }
 
-    private fun rw10(op: Int, lba: Long, blocks: Int): ByteArray {
-        require(lba <= 0xFFFFFFFFL && blocks <= 0xFFFF)
-        return ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN)
-            .put(op.toByte()).put(0).putInt(lba.toInt()).put(0).putShort(blocks.toShort()).put(0).array()
+    /**
+     * READ/WRITE(10) where the address fits in 32 bits, otherwise READ/WRITE(16), which drives
+     * bigger than 2 TB need for their upper part.
+     */
+    private fun rw(read: Boolean, lba: Long, blocks: Int): ByteArray {
+        require(blocks in 1..0xFFFF)
+        return if (lba + blocks - 1 <= 0xFFFFFFFFL) {
+            ByteBuffer.allocate(10).order(ByteOrder.BIG_ENDIAN)
+                .put((if (read) 0x28 else 0x2A).toByte()).put(0).putInt(lba.toInt()).put(0).putShort(blocks.toShort()).put(0).array()
+        } else {
+            ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+                .put((if (read) 0x88 else 0x8A).toByte()).put(0).putLong(lba).putInt(blocks).put(0).put(0).array()
+        }
     }
 
     /** Sends one SCSI command. Returns the CSW status (0 = good, 1 = failed). */
@@ -203,10 +214,18 @@ class UsbMassStorage private constructor(
         }
         if (length > 0 && data != null) {
             var done = 0
+            var stalls = 0
             while (done < length) {
                 val n = minOf(CHUNK, length - done)
                 val r = conn.bulkTransfer(if (dirIn) inEp else outEp, data, done, n, timeout)
                 if (r < 0) { clearHalt(if (dirIn) inEp else outEp); break }
+                if (r == 0) {
+                    // Nothing moved. A drive that keeps doing this (for example one that was just
+                    // unplugged) must not keep the app waiting forever.
+                    if (++stalls >= MAX_STALLS) { resetRecovery(); throw IOException("Lost connection to the USB drive.") }
+                    continue
+                }
+                stalls = 0
                 done += r
                 if (dirIn && r < n) break // short read: the drive sent less
             }

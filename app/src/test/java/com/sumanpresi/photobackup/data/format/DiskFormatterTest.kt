@@ -75,8 +75,78 @@ class DiskFormatterTest {
         assertEquals("EXFAT   ", String(d.read(2048, 1), 3, 8, Charsets.US_ASCII))
     }
 
-    @Test(expected = FormatException::class) fun rejectsHugeDrives() {
-        DiskFormatter.format(MemDisk(512, 0x1_0000_0000L + 10), FsKind.EXFAT, "", quick = true)
+    private val tib = 1024L * gib
+
+    private fun crcOk(sector: ByteArray, entries: ByteArray) {
+        val h = le(sector)
+        val stored = h.getInt(16)
+        val copy = sector.copyOf(92).also { le(it).putInt(16, 0) }
+        assertEquals(stored, DiskFormatter.Gpt.crc32(copy))
+        assertEquals(h.getInt(88), DiskFormatter.Gpt.crc32(entries, 0, 128 * 128))
+    }
+
+    @Test fun bigDrivesGetExfatOnGpt() {
+        val total = 3 * tib / 512 // 3 TB, more than MBR can describe
+        val d = MemDisk(512, total)
+        val r = DiskFormatter.format(d, FsKind.EXFAT, "Big", quick = true, random = Random(3))
+
+        val mbr = d.read(0, 1)
+        assertEquals(0xEE, mbr[450].toInt() and 0xFF) // protective MBR
+        assertEquals(0xFFFFFFFF.toInt(), le(mbr).getInt(458))
+
+        val primary = d.read(1, 1)
+        assertEquals("EFI PART", String(primary, 0, 8, Charsets.US_ASCII))
+        val p = le(primary)
+        assertEquals(1L, p.getLong(24))
+        assertEquals(total - 1, p.getLong(32))
+        assertEquals(34L, p.getLong(40))
+        assertEquals(total - 34, p.getLong(48))
+        val entries = d.read(2, 32)
+        crcOk(primary, entries)
+
+        assertArrayEquals(DiskFormatter.Gpt.BASIC_DATA, entries.copyOfRange(0, 16))
+        val e = le(entries)
+        assertEquals(2048L, e.getLong(32))
+        val last = e.getLong(40)
+        assertTrue(last <= total - 34)
+        assertEquals(r.partitionBytes / 512, last - 2048 + 1)
+
+        val backup = d.read(total - 1, 1)
+        assertEquals("EFI PART", String(backup, 0, 8, Charsets.US_ASCII))
+        assertEquals(total - 1, le(backup).getLong(24))
+        assertEquals(1L, le(backup).getLong(32))
+        val backupEntriesLba = le(backup).getLong(72)
+        assertEquals(total - 33, backupEntriesLba)
+        assertArrayEquals(entries, d.read(backupEntriesLba, 32))
+        crcOk(backup, entries)
+
+        // The file system itself sits in the partition and covers it.
+        val boot = d.read(2048, 12)
+        assertEquals("EXFAT   ", String(boot, 3, 8, Charsets.US_ASCII))
+        assertEquals(2048L, le(boot).getLong(64))
+        assertEquals(last - 2048 + 1, le(boot).getLong(72))
+        assertEquals(131072, r.clusterBytes)
+    }
+
+    @Test fun gptWorksWith4kSectors() {
+        val total = 3 * tib / 4096
+        val d = MemDisk(4096, total)
+        DiskFormatter.format(d, FsKind.EXFAT, "", quick = true, random = Random(4), gpt = true)
+        val primary = d.read(1, 1)
+        assertEquals(6L, le(primary).getLong(40)) // 2 + 4 sectors of entries
+        crcOk(primary, d.read(2, 4))
+        assertEquals(256L, le(d.read(2, 4)).getLong(32)) // 1 MiB / 4096
+    }
+
+    @Test(expected = FormatException::class) fun fat32IsRefusedOnBigDrives() {
+        DiskFormatter.format(MemDisk(512, 3 * tib / 512), FsKind.FAT32, "", quick = true)
+    }
+
+    @Test fun smallDrivesStillGetMbr() {
+        val d = MemDisk(512, 8 * gib / 512)
+        DiskFormatter.format(d, FsKind.EXFAT, "", quick = true)
+        assertEquals(0x07, d.read(0, 1)[450].toInt() and 0xFF)
+        assertEquals(0, d.read(1, 1)[0].toInt())
     }
 
     @Test(expected = FormatException::class) fun rejectsTinyDrives() {

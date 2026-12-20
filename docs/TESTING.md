@@ -47,6 +47,8 @@ Before you start, copy the test album somewhere else as well (for example to a c
 - [ ] Repeat as FAT32. The drive also opens on a Windows PC or Mac.
 - [ ] Full format (Quick Format unticked) shows progress; "Stop wiping" ends early and the drive still works.
 - [ ] Back up a few photos to the freshly formatted drive and check them in Browse.
+- [ ] If you have a drive bigger than 2 TB: format it as exFAT. It should show up on the phone and on a computer afterwards. Choosing FAT32 should be refused with a message.
+- [ ] Unplug a stick in the middle of a full format. Within about a minute the app should say it lost the connection, not hang.
 
 ## Photo viewers and selection mode
 
