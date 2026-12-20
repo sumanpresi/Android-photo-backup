@@ -56,7 +56,7 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK" | tee signer.txt
           if grep -qi "CN=Android Debug" signer.txt; then echo "Signed with the debug key - refusing"; exit 1; fi
           if "$BT/aapt" dump badging "$APK" | grep -q "application-debuggable"; then echo "Debuggable - refusing"; exit 1; fi
-          cp "$APK" photo-backup.apk
+          cp "$APK" files-images-backup.apk
 
       - name: Publish the real app as the "latest" release
         if: env.HAS_SIGNING_KEY == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -64,14 +64,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          NOTES="Download photo-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
+          NOTES="Download files-images-backup.apk on your phone and open it to install. Signed with your private key. Built from commit ${GITHUB_SHA::7}."
           if gh release view latest >/dev/null 2>&1; then
             # Update the existing release in place, so its page and download link never disappear.
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
-            gh release upload latest photo-backup.apk --clobber
+            gh release upload latest files-images-backup.apk --clobber
+            # Remove APKs with older names, so only one app file is offered.
+            OLD=$(gh release view latest --json assets --jq '.assets[].name' | grep '\.apk$' | grep -vx 'files-images-backup.apk' || true)
+            for old in $OLD; do gh release delete-asset latest "$old" --yes; done
             gh release edit latest --title "Photo Backup – latest" --notes "$NOTES"
           else
-            gh release create latest photo-backup.apk --target "$GITHUB_SHA" --title "Photo Backup – latest" --notes "$NOTES"
+            gh release create latest files-images-backup.apk --target "$GITHUB_SHA" --title "Photo Backup – latest" --notes "$NOTES"
           fi
 
       - name: Remind that the signing key is missing

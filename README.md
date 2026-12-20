@@ -7,7 +7,7 @@ Google Photos is never opened or changed. The app reads the photo files stored o
 ## Install it on your phone
 
 1. On the phone, open **https://github.com/sumanpresi/Android-photo-backup/releases/tag/latest** in Chrome or Samsung Internet.
-2. Tap **photo-backup.apk** to download it.
+2. Tap **files-images-backup.apk** to download it. (Before December 2026 this file was called photo-backup.apk. It is the same app.)
 3. Open the downloaded file (from the notification or from *My Files → Downloads*).
 4. Android will say the browser isn't allowed to install apps. Tap **Settings**, switch on **Allow from this source**, then go back and tap **Install**.
 5. If Google Play Protect asks about an "unknown app", tap **More details → Install anyway**. This happens because the app doesn't come from the Play Store.
