@@ -1,4 +1,4 @@
-# photo-backup
+# Files & Images Backup
 
 An Android app that backs up the photos on your phone (the ones Samsung Gallery shows) to a USB drive or SD card, keeping the album folders, without losing anything. It's designed for the Samsung Galaxy Z Fold: it uses one column on the cover screen and two panes on the big inner screen, and it switches between them as you fold or unfold the phone.
 
@@ -7,17 +7,17 @@ Google Photos is never opened or changed. The app reads the photo files stored o
 ## Install it on your phone
 
 1. On the phone, open **https://github.com/sumanpresi/Android-photo-backup/releases/tag/latest** in Chrome or Samsung Internet.
-2. Tap **photo-backup.apk** to download it.
+2. Tap **files-images-backup.apk** to download it. (Before December 2026 the file was called photo-backup.apk and the app was called Photo Backup. It is the same app, and the new version installs over the old one.)
 3. Open the downloaded file (from the notification or from *My Files → Downloads*).
 4. Android will say the browser isn't allowed to install apps. Tap **Settings**, switch on **Allow from this source**, then go back and tap **Install**.
 5. If Google Play Protect asks about an "unknown app", tap **More details → Install anyway**. This happens because the app doesn't come from the Play Store.
-6. Open **photo-backup** from your app list and allow access to photos, location in photos (this keeps the GPS position inside each photo) and notifications.
+6. Open **Files & Images Backup** from your app list and allow access to photos, location in photos (this keeps the GPS position inside each photo) and notifications.
 
 A new APK is built automatically each time the code on `main` changes. To update, repeat steps 1 to 4. It installs over the old version and keeps your settings.
 
 > **If you installed an early version (before your signing key was set up):** that one was signed with the public test key. Uninstall it once, then install the new one. Android refuses to replace an app that is signed with a different key. Your backups on the drive are not affected.
 
-The Releases page only gets the app once your private signing key is set up (next section). Every build also makes a **test version** ("photo-backup (test)", signed with the public debug key) under *Actions → the run → Artifacts*. It is for testing only; don't rely on it day to day.
+The Releases page only gets the app once your private signing key is set up (next section). Every build also makes a **test version** ("Files & Images Backup (test)", signed with the public debug key) under *Actions → the run → Artifacts*. It is for testing only; don't rely on it day to day.
 
 ## Your signing key (one-time setup)
 
@@ -45,7 +45,7 @@ It asks for a password (choose a strong one and write it down) and your name; th
 | `SIGNING_KEY_ALIAS` | `photobackup` |
 | `SIGNING_KEY_PASSWORD` | the same password again |
 
-**4. Build.** Open the **Actions** tab → *Build photo-backup APK* → **Run workflow** (branch `main`). After about 5 minutes the signed app appears on the Releases page. Once it's there, you can delete the key's text from your clipboard and from any files you put it in.
+**4. Build.** Open the **Actions** tab → *Build Files & Images Backup APK* → **Run workflow** (branch `main`). After about 5 minutes the signed app appears on the Releases page. Once it's there, you can delete the key's text from your clipboard and from any files you put it in.
 
 The build checks that the published app is signed with your key and is not debuggable, and it refuses to publish otherwise.
 
@@ -104,6 +104,6 @@ On the drive, the photos are arranged in the same folders as on the phone, for e
 * `ui/`: screens. `MainScreen.kt` is the shell (navigation, top bar); each tab has its own file (`GalleryTab.kt`, `PhotoGrid.kt`, `StorageTab.kt`, `IntegrityTab.kt`). `LocalWide` switches the layout between the cover screen and the inner screen.
 * `data/PreDeleteCheck.kt`: the rules that decide which photos may be removed from the phone.
 * Build: `./gradlew assembleDebug`. CI: `.github/workflows/android-build.yml`.
-* `app/debug.keystore` is the standard public Android debug key (password `android`). It signs **test builds only** (`com.sumanpresi.photobackup.debug`, shown as "photo-backup (test)"). The release build is signed with the private key from GitHub secrets (`SIGNING_*` environment variables, see `app/build.gradle.kts`) and is not debuggable.
+* `app/debug.keystore` is the standard public Android debug key (password `android`). It signs **test builds only** (`com.sumanpresi.photobackup.debug`, shown as "Files & Images Backup (test)"). The release build is signed with the private key from GitHub secrets (`SIGNING_*` environment variables, see `app/build.gradle.kts`) and is not debuggable.
 * Unit tests: `./gradlew testDebugUnitTest` (fingerprint rules, the pre-delete check, the saved job used by Resume and Try again (Robolectric), on-drive index format and damaged lines, delete batches, crop/rotate maths, name clashes). Device behaviour is covered by the manual checklist in `docs/TESTING.md`.
 * `web/` + `vercel.json`: the browser simulator from the original upload. It isn't needed for the app. Vercel can only host web pages, not install Android apps, so it's optional. You could use it as a landing page that links to the APK.

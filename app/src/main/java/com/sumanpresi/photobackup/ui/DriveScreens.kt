@@ -81,7 +81,7 @@ fun ChooseDriveScreen(vm: AppViewModel, forBackup: Boolean) {
                         browseLabel = if (forBackup) "Save here" else "Browse",
                     )
                     if (d.treeUri == null) Text(
-                        "First time only: Android will show the drive. Tap \"Use this folder\" and then \"Allow\" so photo-backup may save there.",
+                        "First time only: Android will show the drive. Tap \"Use this folder\" and then \"Allow\" so the app may save there.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

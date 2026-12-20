@@ -104,3 +104,21 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// Robolectric (used by a few unit tests) normally downloads a copy of Android while the tests run,
+// outside Gradle, which fails whenever that download hiccups. Instead Gradle downloads it (and the
+// CI cache keeps it), and Robolectric is told to use that file and never go online.
+// Keep the version in step with the Robolectric version above and the sdk in robolectric.properties.
+val robolectricAndroid: Configuration by configurations.creating
+dependencies {
+    robolectricAndroid("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+}
+tasks.withType<Test>().configureEach {
+    val androidJars = robolectricAndroid
+    inputs.files(androidJars)
+    doFirst {
+        systemProperty("robolectric.offline", "true")
+        systemProperty("robolectric.dependency.dir", androidJars.singleFile.parentFile.absolutePath)
+    }
+}
+
