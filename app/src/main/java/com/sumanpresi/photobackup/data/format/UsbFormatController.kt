@@ -86,6 +86,11 @@ class UsbFormatController(private val context: Context, private val scope: Corou
 
     /** The user confirmed the final "Erase" step. */
     fun format(device: UsbDevice, request: Request) {
+        // The screen already blocks this, but never erase a drive while a backup may be writing to it.
+        if (com.sumanpresi.photobackup.backup.BackupBus.progress.value.state == com.sumanpresi.photobackup.backup.BackupState.RUNNING) {
+            state = State.Failed("A backup is running. Stop it or let it finish, then format the drive.")
+            return
+        }
         stopRequested = false
         state = State.Running(0f, "Connecting to the drive…", request, canStop = false)
         val name = UsbMassStorage.displayName(device)
