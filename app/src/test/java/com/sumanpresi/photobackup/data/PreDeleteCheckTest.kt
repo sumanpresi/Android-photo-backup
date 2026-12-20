@@ -18,11 +18,11 @@ class PreDeleteCheckTest {
         val phone: Map<Long, String?>,
     ) : PreDeleteCheck.Source {
         var driveReads = 0
-        override fun records() = records
-        override fun driveCopy(dest: String) = drive[dest]?.let { (size, sha) ->
+        override suspend fun records() = records
+        override suspend fun driveCopy(dest: String) = drive[dest]?.let { (size, sha) ->
             PreDeleteCheck.DriveCopy(size) { driveReads++; sha }
         }
-        override fun phoneSha256(id: Long) = phone[id]
+        override suspend fun phoneSha256(id: Long) = phone[id]
     }
 
     private val k1 = backupKey("DCIM/Camera", "1.jpg", 100)
@@ -69,11 +69,11 @@ class PreDeleteCheckTest {
 
     @Test fun readErrorOnOnePhotoDoesNotStopTheOthers() {
         val fake = object : PreDeleteCheck.Source {
-            override fun records() = mapOf(k1 to rec(k1, shaA, 100, "d/1.jpg"), k2 to rec(k2, shaB, 200, "d/2.jpg"))
-            override fun driveCopy(dest: String) =
+            override suspend fun records() = mapOf(k1 to rec(k1, shaA, 100, "d/1.jpg"), k2 to rec(k2, shaB, 200, "d/2.jpg"))
+            override suspend fun driveCopy(dest: String) =
                 if (dest == "d/1.jpg") PreDeleteCheck.DriveCopy(100) { throw java.io.IOException("EIO") }
                 else PreDeleteCheck.DriveCopy(200) { shaB }
-            override fun phoneSha256(id: Long) = if (id == 1L) shaA else shaB
+            override suspend fun phoneSha256(id: Long) = if (id == 1L) shaA else shaB
         }
         val ok = runBlocking { PreDeleteCheck.verified(listOf(PreDeleteCheck.Candidate(1, k1), PreDeleteCheck.Candidate(2, k2)), fake) }
         assertEquals(listOf(2L), ok)
@@ -88,5 +88,19 @@ class PreDeleteCheckTest {
         assertEquals(listOf(1L), ok)
         assertEquals(listOf(1 to 1), seen)
         assertEquals(1, fake.driveReads)
+    }
+
+    @Test fun aStalledDriveStopsTheWholeCheck() {
+        val fake = object : PreDeleteCheck.Source {
+            override suspend fun records() = mapOf(k1 to rec(k1, shaA, 100, "d/1.jpg"), k2 to rec(k2, shaB, 200, "d/2.jpg"))
+            override suspend fun driveCopy(dest: String): PreDeleteCheck.DriveCopy = throw StallGuard.DriveStalled("looking for the copy")
+            override suspend fun phoneSha256(id: Long) = shaA
+        }
+        try {
+            runBlocking { PreDeleteCheck.verified(listOf(PreDeleteCheck.Candidate(1, k1), PreDeleteCheck.Candidate(2, k2)), fake) }
+            org.junit.Assert.fail("expected the check to stop")
+        } catch (e: StallGuard.DriveStalled) {
+            // nothing may be deleted
+        }
     }
 }

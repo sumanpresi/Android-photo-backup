@@ -222,8 +222,10 @@ private fun Dialogs(vm: AppViewModel) {
             title = { Text("Delete the backed-up photos from the phone?") },
             text = {
                 Text(
-                    "${d.ids.size} photos are verified on the drive (checksum-checked copies). " +
+                    "${d.ids.size} photos were copied and verified on the drive. " +
                         "Do you want to remove them from the phone's Gallery to free up space?\n\n" +
+                        "• First the app re-checks every photo on the drive again, right now: the copy must be there, " +
+                        "with the same size and the same SHA-256 fingerprint as the photo on the phone. Anything that fails stays on the phone.\n" +
                         "• \"Move to Trash\" keeps them recoverable for 30 days.\n" +
                         "• Android will ask you to confirm once more.\n" +
                         "• Google Photos is not touched.",
@@ -242,6 +244,26 @@ private fun Dialogs(vm: AppViewModel) {
                     TextButton(onClick = close, Modifier.fillMaxWidth()) { Text("No – keep them on the phone") }
                 }
             },
+        )
+
+        is Dialog.RecheckDone -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Re-check finished") },
+            text = {
+                Text(
+                    "Checked just now on ${d.driveLabel}:\n\n" +
+                        "✓ ${d.verified.size} photo${if (d.verified.size == 1) "" else "s"}: the copy on the drive is identical " +
+                        "(same size, same SHA-256 fingerprint as the photo on the phone).\n" +
+                        (if (d.kept > 0) "✗ ${d.kept} photo${if (d.kept == 1) "" else "s"} could not be confirmed and will stay on the phone.\n" else "") +
+                        "\nOnly the verified photos are offered to Android, which asks you to confirm once more.",
+                )
+            },
+            confirmButton = {
+                Button(onClick = { vm.deleteVerified(d.verified, d.permanently) }) {
+                    Text(if (d.permanently) "Delete ${d.verified.size} verified" else "Move ${d.verified.size} verified to Trash")
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("Keep them") } },
         )
 
         Dialog.Eject -> {

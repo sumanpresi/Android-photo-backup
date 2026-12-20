@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Storage
@@ -231,7 +232,7 @@ fun FormatDriveDialog(vm: AppViewModel, drive: DriveVolume, close: () -> Unit) {
                         enabled = understood && !running,
                         onClick = {
                             close()
-                            vm.usbFormat.start(UsbFormatController.Request(kind, label, quick, total, drive.label))
+                            vm.usbFormat.start(UsbFormatController.Request(kind, label, quick, total, drive.label, volumeUuid = drive.uuid))
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = InfoRed, contentColor = Color.White),
                         modifier = Modifier.weight(2f),
@@ -330,6 +331,43 @@ fun UsbFormatFlow(vm: AppViewModel) {
     val c = vm.usbFormat
     when (val s = c.state) {
         State.Idle -> Unit
+
+        is State.EjectFirst -> {
+            val context = LocalContext.current
+            var showForce by remember { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { c.dismiss() },
+                icon = { Icon(Icons.Filled.Eject, null, tint = Palette.Amber) },
+                title = { Text(if (s.stillMounted) "The drive is still in use" else "Eject the drive first") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            (if (s.stillMounted) "Android still has ${s.request.driveLabel} mounted, so other apps may be using it.\n\n"
+                            else "Android is still using ${s.request.driveLabel}. To format it safely, eject it in Android first, so no app is reading or writing it.\n\n") +
+                                "1. Tap \"Open storage settings\".\n2. Choose the USB drive and tap Unmount (or Eject). Don't unplug it.\n3. Come back here and tap \"I've ejected it\".",
+                        )
+                        if (showForce) Text(
+                            "Formatting without ejecting makes Android let go of the drive at once, like pulling it out. " +
+                                "Any app still writing to it will fail, and its work is lost. Everything on the drive is erased anyway.",
+                            color = InfoRed,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Button(onClick = {
+                            for (intent in vm.ejectIntents()) {
+                                try { context.startActivity(intent); break } catch (_: Exception) { }
+                            }
+                        }) { Text("Open storage settings") }
+                        TextButton(onClick = { c.continueAfterEject(s.request) }) { Text("I've ejected it") }
+                        if (!showForce) TextButton(onClick = { showForce = true }) { Text("Format without ejecting…", color = Palette.TextDim) }
+                        else TextButton(onClick = { c.formatWithoutEjecting(s.request) }) { Text("Format without ejecting", color = InfoRed) }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { c.dismiss() }) { Text("Cancel") } },
+            )
+        }
 
         is State.PickDevice -> AlertDialog(
             onDismissRequest = { c.dismiss() },

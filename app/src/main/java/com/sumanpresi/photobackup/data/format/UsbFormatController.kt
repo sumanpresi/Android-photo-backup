@@ -25,6 +25,12 @@ class UsbFormatController(private val context: Context, private val scope: Corou
 
     sealed interface State {
         data object Idle : State
+        /**
+         * Android still has the drive mounted. The user is asked to eject it in Android's storage
+         * settings first, so no app is still reading or writing it when the format takes it over.
+         * [stillMounted] is true after "I've ejected it" was tapped but the drive is still mounted.
+         */
+        data class EjectFirst(val request: Request, val stillMounted: Boolean) : State
         data class PickDevice(val devices: List<UsbDevice>, val request: Request) : State
         data class Confirm(val device: UsbDevice, val request: Request) : State
         data class Running(val progress: Float, val text: String, val request: Request, val canStop: Boolean) : State
@@ -39,6 +45,10 @@ class UsbFormatController(private val context: Context, private val scope: Corou
         /** Size Android reported for the mounted drive, used to check we have the right device. */
         val expectedBytes: Long?,
         val driveLabel: String,
+        /** Android's id for the mounted drive (StorageVolume uuid), to check that it was ejected. */
+        val volumeUuid: String? = null,
+        /** True once the user chose to format without ejecting first (after a clear warning). */
+        val skipEject: Boolean = false,
     )
 
     var state by mutableStateOf<State>(State.Idle); private set
@@ -49,6 +59,10 @@ class UsbFormatController(private val context: Context, private val scope: Corou
     fun hasUsbDrive(): Boolean = UsbMassStorage.massStorageDevices(usb).isNotEmpty()
 
     fun start(request: Request) {
+        if (!request.skipEject && isMounted(request.volumeUuid)) {
+            state = State.EjectFirst(request, stillMounted = false)
+            return
+        }
         val devices = UsbMassStorage.massStorageDevices(usb)
         state = when (devices.size) {
             0 -> State.Failed("No USB drive found. Drives in a memory-card slot inside the phone can't be formatted by apps; use the phone's storage settings for those.")
@@ -58,6 +72,22 @@ class UsbFormatController(private val context: Context, private val scope: Corou
     }
 
     fun pick(device: UsbDevice, request: Request) = askPermission(device, request)
+
+    /** "I've ejected it": go on only if Android really no longer has the drive mounted. */
+    fun continueAfterEject(request: Request) {
+        if (isMounted(request.volumeUuid)) state = State.EjectFirst(request, stillMounted = true)
+        else start(request)
+    }
+
+    /** The user read the warning and wants to format without ejecting. */
+    fun formatWithoutEjecting(request: Request) = start(request.copy(skipEject = true))
+
+    /** True while Android has the volume with this uuid mounted (apps may be using it). */
+    private fun isMounted(uuid: String?): Boolean {
+        if (uuid == null) return false
+        val sm = context.getSystemService(android.os.storage.StorageManager::class.java) ?: return false
+        return sm.storageVolumes.any { it.uuid == uuid && it.state == android.os.Environment.MEDIA_MOUNTED }
+    }
 
     private fun askPermission(device: UsbDevice, request: Request) {
         scope.launch {
@@ -89,6 +119,11 @@ class UsbFormatController(private val context: Context, private val scope: Corou
         // The screen already blocks this, but never erase a drive while a backup may be writing to it.
         if (com.sumanpresi.photobackup.backup.BackupBus.progress.value.state == com.sumanpresi.photobackup.backup.BackupState.RUNNING) {
             state = State.Failed("A backup is running. Stop it or let it finish, then format the drive.")
+            return
+        }
+        // Checked again right before the drive is taken over, in case it was mounted again meanwhile.
+        if (!request.skipEject && isMounted(request.volumeUuid)) {
+            state = State.EjectFirst(request, stillMounted = true)
             return
         }
         stopRequested = false

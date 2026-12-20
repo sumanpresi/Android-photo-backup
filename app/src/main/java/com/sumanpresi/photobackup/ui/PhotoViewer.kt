@@ -280,16 +280,21 @@ fun PhotoViewerScreen(vm: AppViewModel, startIndex: Int) {
     }
 
     if (askDelete) {
-        val onDrive = p.key in vm.backedUpKeys
+        // Re-check on the connected drives right now (size + SHA-256 on drive and phone), instead of
+        // trusting what the backup record said earlier. null = still checking, "" = no verified copy.
+        var copyOn by remember(p.id) { mutableStateOf<String?>(null) }
+        LaunchedEffect(p.id) { copyOn = vm.verifiedCopyOn(p) ?: "" }
         AlertDialog(
             onDismissRequest = { askDelete = false },
             icon = { Icon(Icons.Filled.Delete, null, tint = Palette.Red) },
             title = { Text("Move to Trash?") },
             text = {
                 Text(
-                    (if (onDrive) "This photo is already on your backup drive. "
-                    else "This photo is NOT backed up yet. ") +
-                        "It goes to the phone's Trash, where Samsung Gallery keeps it for 30 days. Android will ask you to confirm.",
+                    when {
+                        copyOn == null -> "Checking the backup drive for an identical copy…\n\n"
+                        copyOn!!.isNotEmpty() -> "Checked just now: $copyOn has an identical copy of this photo (same SHA-256 fingerprint).\n\n"
+                        else -> "No connected drive has a verified copy of this photo right now. It is NOT backed up.\n\n"
+                    } + "It goes to the phone's Trash, where Samsung Gallery keeps it for 30 days. Android will ask you to confirm.",
                 )
             },
             confirmButton = {

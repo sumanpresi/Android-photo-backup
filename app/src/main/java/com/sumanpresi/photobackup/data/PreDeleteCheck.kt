@@ -18,17 +18,17 @@ object PreDeleteCheck {
     data class Candidate(val id: Long, val key: String)
 
     /** A file on the drive: its size, and a way to read its fingerprint (slow, so only when needed). */
-    class DriveCopy(val size: Long, val sha256: () -> String?)
+    class DriveCopy(val size: Long, val sha256: suspend () -> String?)
 
     interface Source {
         /** The drive's backup record (BackupIndex), newest record per key. */
-        fun records(): Map<String, BackupIndex.Record>
+        suspend fun records(): Map<String, BackupIndex.Record>
 
         /** The file at [dest] (relative to the drive folder the app was given), or null if missing. */
-        fun driveCopy(dest: String): DriveCopy?
+        suspend fun driveCopy(dest: String): DriveCopy?
 
         /** Fingerprint of the photo on the phone, or null if it cannot be read. */
-        fun phoneSha256(id: Long): String?
+        suspend fun phoneSha256(id: Long): String?
     }
 
     /** The ids that passed, in the order given. Each photo is checked once even if listed twice. */
@@ -46,6 +46,9 @@ object PreDeleteCheck {
                 passes(c, records, source)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: StallGuard.DriveStalled) {
+                // A drive that stops answering ends the whole check: nothing is deleted.
+                throw e
             } catch (e: Exception) {
                 false
             }
@@ -54,7 +57,7 @@ object PreDeleteCheck {
         return ok
     }
 
-    private fun passes(c: Candidate, records: Map<String, BackupIndex.Record>, source: Source): Boolean {
+    private suspend fun passes(c: Candidate, records: Map<String, BackupIndex.Record>, source: Source): Boolean {
         val rec = records[c.key] ?: return false
         val copy = source.driveCopy(rec.dest) ?: return false
         if (copy.size != rec.size) return false
