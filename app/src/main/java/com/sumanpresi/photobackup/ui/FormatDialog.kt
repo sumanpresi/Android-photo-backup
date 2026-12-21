@@ -55,7 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import com.sumanpresi.photobackup.data.eject.ShizukuEject
+import com.sumanpresi.photobackup.data.eject.DriveEject
 import com.sumanpresi.photobackup.backup.BackupState
 import com.sumanpresi.photobackup.data.ActivityLog
 import com.sumanpresi.photobackup.data.DriveVolume
@@ -336,8 +336,8 @@ fun UsbFormatFlow(vm: AppViewModel) {
         is State.EjectFirst -> {
             val context = LocalContext.current
             var showForce by remember { mutableStateOf(false) }
-            // With Shizuku running, the app can eject the drive itself (data/eject/ShizukuEject).
-            val canEject = remember(s) { s.request.volumeUuid != null && ShizukuEject.isReady() }
+            // With one-tap Eject set up (or Shizuku running), the app can eject the drive itself (data/eject/DriveEject).
+            val canEject = remember(s) { s.request.volumeUuid != null && DriveEject.isReady(context) }
             AlertDialog(
                 onDismissRequest = { c.dismiss() },
                 icon = { Icon(Icons.Filled.Eject, null, tint = Palette.Amber) },
@@ -347,7 +347,7 @@ fun UsbFormatFlow(vm: AppViewModel) {
                         Text(
                             (if (s.stillMounted) "Android still has ${s.request.driveLabel} mounted, so other apps may be using it.\n\n"
                             else "Android is still using ${s.request.driveLabel}. To format it safely, eject it in Android first, so no app is reading or writing it.\n\n") +
-                                (if (canEject) "Tap \"Eject it for me\" and the app ejects it through Shizuku, then goes on. Don't unplug it.\n\nOr do it yourself: "
+                                (if (canEject) "Tap \"Eject it for me\" and the app ejects it itself, then goes on. Don't unplug it.\n\nOr do it yourself: "
                                 else "") +
                                 "1. Tap \"Open storage settings\".\n2. Choose the USB drive and tap Unmount (or Eject). Don't unplug it.\n3. Come back here and tap \"I've ejected it\".",
                         )
