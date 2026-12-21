@@ -1,8 +1,0 @@
-io.github.muntashirakon.adb-pngs-0 /home/user/android-photo-backup/adb/build/generated/res/pngs/release
-io.github.muntashirakon.adb-resValues-1 /home/user/android-photo-backup/adb/build/generated/res/resValues/release
-io.github.muntashirakon.adb-updated_navigation_xml-2 /home/user/android-photo-backup/adb/build/generated/updated_navigation_xml/release
-io.github.muntashirakon.adb-mergeReleaseResources-3 /home/user/android-photo-backup/adb/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
-io.github.muntashirakon.adb-mergeReleaseResources-4 /home/user/android-photo-backup/adb/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
-io.github.muntashirakon.adb-release-5 /home/user/android-photo-backup/adb/build/intermediates/merged_res/release/mergeReleaseResources
-io.github.muntashirakon.adb-main-6 /home/user/android-photo-backup/adb/src/main/res
-io.github.muntashirakon.adb-release-7 /home/user/android-photo-backup/adb/src/release/res

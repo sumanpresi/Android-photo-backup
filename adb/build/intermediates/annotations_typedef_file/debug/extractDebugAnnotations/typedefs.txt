@@ -1,2 +1,0 @@
-D io/github/muntashirakon/adb/AdbProtocol$AuthType
-D io/github/muntashirakon/adb/AdbProtocol$Command

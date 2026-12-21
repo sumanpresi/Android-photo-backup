@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.muntashirakon.adb" >
-
-    <uses-sdk android:minSdkVersion="30" />
-    <!-- Only to talk to the phone's own ADB service (Wireless debugging) on this device. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-
-</manifest>
