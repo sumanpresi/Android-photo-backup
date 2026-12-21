@@ -243,7 +243,7 @@ internal fun AlbumChip(album: Album?, label: String, n: Int, active: Boolean, on
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (album != null) {
-            AsyncImage(Thumb(album.cover.uri, 96), null, contentScale = ContentScale.Crop, modifier = Modifier.size(30.dp).clip(CircleShape))
+            AsyncImage(Thumb(album.cover.uri, 96), null, error = brokenImagePainter(), contentScale = ContentScale.Crop, modifier = Modifier.size(30.dp).clip(CircleShape))
         } else {
             Box(Modifier.size(30.dp).clip(CircleShape).background(Palette.CardHi), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PhotoLibrary, null, tint = Palette.Accent, modifier = Modifier.size(16.dp))
@@ -278,7 +278,7 @@ internal fun LibraryRow(album: Album?, vm: AppViewModel) {
                 Icon(Icons.Filled.Layers, null, tint = Palette.Accent)
             }
         } else {
-            AsyncImage(Thumb(album.cover.uri, 128), null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
+            AsyncImage(Thumb(album.cover.uri, 128), null, error = brokenImagePainter(), contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

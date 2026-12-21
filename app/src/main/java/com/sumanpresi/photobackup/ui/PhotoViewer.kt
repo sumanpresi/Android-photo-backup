@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
@@ -124,7 +125,8 @@ private fun takenText(p: LocalPhoto): String =
 @Composable
 private fun bigImage(p: LocalPhoto, px: Int): Any =
     if (p.isVideo) Thumb(p.uri, px)
-    else ImageRequest.Builder(LocalContext.current).data(p.uri).size(px).crossfade(true).build()
+    // Same robust loader as the grid (several fallbacks), decoding the real photo first.
+    else Thumb(p.uri, px, full = true)
 
 /** Big play button over a video's preview; opens the video in the phone's own player. */
 @Composable
@@ -249,8 +251,7 @@ fun PhotoViewerScreen(vm: AppViewModel, startIndex: Int) {
         ) {
             itemsIndexed(list, key = { _, it -> it.id }) { i, item ->
                 val cur = i == page
-                AsyncImage(
-                    Thumb(item.uri, 160), item.name, contentScale = ContentScale.Crop,
+                AsyncImage(Thumb(item.uri, 160), item.name, error = brokenImagePainter(), contentScale = ContentScale.Crop,
                     modifier = Modifier.size(width = 64.dp, height = 46.dp).clip(RoundedCornerShape(8.dp))
                         .border(if (cur) 2.dp else 0.dp, if (cur) Palette.Primary else Color.Transparent, RoundedCornerShape(8.dp))
                         .alpha(if (cur) 1f else 0.7f)
@@ -356,9 +357,20 @@ private fun ZoomImage(p: LocalPhoto, scale: Float, offset: Offset, onChange: (Fl
     val s by rememberUpdatedState(scale)
     val o by rememberUpdatedState(offset)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        var failed by remember(p.id) { mutableStateOf<String?>(null) }
+        if (failed != null) {
+            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Filled.BrokenImage, null, tint = Palette.TextDim, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.height(8.dp))
+                Text("This picture could not be shown.", color = Palette.Text, fontWeight = FontWeight.SemiBold)
+                Text(failed ?: "", color = Palette.TextDim, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
         AsyncImage(
             model = bigImage(p, 2560),
             contentDescription = p.name,
+            onError = { failed = ImageLoadErrors.last ?: it.result.throwable.message ?: "Unknown error" },
+            onSuccess = { failed = null },
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
