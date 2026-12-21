@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "photo-backup"
 include(":app")
+include(":adb")

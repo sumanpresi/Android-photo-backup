@@ -20,6 +20,13 @@
     <!-- Direct USB access for the in-app Format; the app also works without USB host. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
+    <!-- One-tap Eject (data/eject/AdbEject): the app switches Wireless debugging on for a moment to
+         unmount a drive. Android only lets an app hold this after the user pairs it with Wireless
+         debugging, which grants it once with "pm grant". -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Shizuku: when it runs, the app ejects drives itself (data/eject/ShizukuEject). -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
@@ -54,6 +61,10 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Receives the pairing code typed into the setup notification (only this app can send it). -->
+        <receiver
+            android:name=".data.eject.PairingNotification$Receiver"
+            android:exported="false" />
         <!-- Shizuku hands the app its binder here (only the system / Shizuku may reach it). -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

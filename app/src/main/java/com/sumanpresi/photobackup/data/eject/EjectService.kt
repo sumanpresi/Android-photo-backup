@@ -40,20 +40,7 @@ class EjectService : Binder() {
         const val DESTROY = 16777115
 
         /** "ok" when the drive is unmounted, else "notfound" or "failed:<why>". */
-        fun unmount(uuid: String?): String {
-            val id = SmVolumes.findId(run("sm", "list-volumes", "public"), uuid) ?: return "notfound"
-            val out = run("sm", "unmount", id)
-            repeat(20) { // Android unmounts in the background: check for up to 10 s
-                if (SmVolumes.isOff(SmVolumes.stateOf(run("sm", "list-volumes", "public"), id))) return "ok"
-                Thread.sleep(500)
-            }
-            val why = out.trim()
-            return "failed:" + when {
-                why.isEmpty() -> "still mounted"
-                why.length > 120 -> why.substring(0, 120)
-                else -> why
-            }
-        }
+        fun unmount(uuid: String?): String = SmUnmount.unmount(uuid, run = { line -> run(*line.split(' ').toTypedArray()) })
 
         private fun run(vararg cmd: String): String {
             val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()

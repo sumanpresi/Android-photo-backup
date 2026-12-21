@@ -15,8 +15,10 @@ android {
         targetSdk = 35
         // Every GitHub build gets a higher number, so a new APK always installs as an update.
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "1.2.2"
+        versionName = "1.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Phones only: leaves out the x86 copies of native code (one-tap Eject's TLS library), saving about 6 MB.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -92,6 +94,9 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Shizuku: when the user runs the free Shizuku app, the app ejects drives itself (data/eject).
+    // One-tap Eject without Shizuku: the app's own ADB client (adb/ module) and its certificate builder.
+    implementation(project(":adb"))
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 

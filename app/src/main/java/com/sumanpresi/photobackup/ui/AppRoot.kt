@@ -58,7 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import com.sumanpresi.photobackup.data.eject.ShizukuEject
 import com.sumanpresi.photobackup.MainActivity
 import com.sumanpresi.photobackup.backup.BackupState
 import com.sumanpresi.photobackup.util.formatBytes
@@ -282,30 +281,26 @@ private fun Dialogs(vm: AppViewModel) {
                     Text(
                         when {
                             running -> "A backup is still running. Stop it (or let it finish) before ejecting, otherwise the photo being copied right now will be copied again next time."
-                            d.shizukuReady -> "Every backed-up photo has already been written and synced to the drive.\n\n" +
-                                "Tap Eject: the app flushes any remaining writes, unmounts the drive through Shizuku and tells you when it is safe to unplug. " +
+                            d.ready -> "Every backed-up photo has already been written and synced to the drive.\n\n" +
+                                "Tap Eject: the app flushes any remaining writes, unmounts the drive and tells you when it is safe to unplug. " +
                                 "Close any other app that is using the drive first."
                             else -> "Every backed-up photo has already been written and synced to the drive, so it is safe.\n\n" +
-                                "Tap \"Open storage settings\", choose your USB drive or SD card and tap Unmount (or Eject). Then you can unplug it." +
-                                (d.notReadyReason?.let { ShizukuEject.tipFor(it) }?.let { "\n\n$it" } ?: "")
+                                "Tap \"Open storage settings\", choose your USB drive or SD card and tap Unmount (or Eject). Then you can unplug it.\n\n" +
+                                "Or set up one-tap Eject once (about a minute, no other app needed). After that the app ejects drives itself, even after a restart."
                         },
                     )
                 },
                 confirmButton = {
                     when {
                         running -> Button(onClick = { vm.stopBackup(); close() }) { Text("Stop backup") }
-                        d.shizukuReady -> Button(onClick = { vm.ejectNow(d.drive) }) { Text("Eject") }
-                        else -> Button(onClick = openSettings) { Text("Open storage settings") }
-                    }
-                },
-                dismissButton = {
-                    Row {
-                        if (!running && !d.shizukuReady && d.notReadyReason != null && ShizukuEject.offersShizuku(d.notReadyReason)) {
-                            TextButton(onClick = { close(); runCatching { context.startActivity(vm.shizukuIntent()) } }) { Text("Open Shizuku") }
+                        d.ready -> Button(onClick = { vm.ejectNow(d.drive) }) { Text("Eject") }
+                        else -> Column(horizontalAlignment = Alignment.End) {
+                            Button(onClick = { vm.dialog = Dialog.EjectSetup }) { Text("Set up one-tap Eject") }
+                            TextButton(onClick = openSettings) { Text("Open storage settings") }
                         }
-                        TextButton(onClick = close) { Text("Cancel") }
                     }
                 },
+                dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
             )
         }
 
@@ -319,20 +314,23 @@ private fun Dialogs(vm: AppViewModel) {
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    close()
-                    for (intent in vm.ejectIntents()) {
-                        try { context.startActivity(intent); break } catch (_: Exception) { }
+                Column(horizontalAlignment = Alignment.End) {
+                    if (d.offerSetup) Button(onClick = { vm.dialog = Dialog.EjectSetup }) { Text("Set up one-tap Eject") }
+                    val open = {
+                        close()
+                        for (intent in vm.ejectIntents()) {
+                            try { context.startActivity(intent); break } catch (_: Exception) { }
+                        }
                     }
-                }) { Text("Open storage settings") }
-            },
-            dismissButton = {
-                Row {
+                    if (d.offerSetup) TextButton(onClick = open) { Text("Open storage settings") }
+                    else Button(onClick = open) { Text("Open storage settings") }
                     if (d.offerShizuku) TextButton(onClick = { close(); runCatching { context.startActivity(vm.shizukuIntent()) } }) { Text("Open Shizuku") }
-                    TextButton(onClick = close) { Text("Cancel") }
                 }
             },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
+
+        Dialog.EjectSetup -> EjectSetupDialog(vm, close)
 
         Dialog.NewFolder -> {
             var name by remember { mutableStateOf("Photo backup") }

@@ -32,6 +32,9 @@ import com.sumanpresi.photobackup.data.PhotoEditor
 import com.sumanpresi.photobackup.data.PreDeleteCheck
 import com.sumanpresi.photobackup.data.StallGuard
 import com.sumanpresi.photobackup.data.Verification
+import com.sumanpresi.photobackup.data.eject.AdbEject
+import com.sumanpresi.photobackup.data.eject.DriveEject
+import com.sumanpresi.photobackup.data.eject.PairingNotification
 import com.sumanpresi.photobackup.data.eject.ShizukuEject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -59,10 +62,12 @@ sealed interface Dialog {
     data class DeleteAfterBackup(val ids: List<Long>, val tree: Uri) : Dialog
     /** Result of the re-check on the drive, shown before Android's delete dialog. */
     data class RecheckDone(val verified: List<Long>, val kept: Int, val driveLabel: String, val permanently: Boolean) : Dialog
-    /** Eject [drive]. [shizukuReady]: the app can unmount it itself through Shizuku. */
-    data class Eject(val drive: DriveVolume, val shizukuReady: Boolean, val notReadyReason: String?) : Dialog
+    /** Eject [drive]. [ready]: the app can unmount it itself (one-tap Eject or Shizuku). */
+    data class Eject(val drive: DriveVolume, val ready: Boolean) : Dialog
     /** The app could not eject [drive] by itself; the user ejects it in Android's settings. */
-    data class EjectManually(val drive: DriveVolume, val tip: String?, val offerShizuku: Boolean) : Dialog
+    data class EjectManually(val drive: DriveVolume, val tip: String?, val offerSetup: Boolean, val offerShizuku: Boolean) : Dialog
+    /** One-time setup of one-tap Eject (pairing with Wireless debugging). */
+    data object EjectSetup : Dialog
     data class Format(val drive: DriveVolume) : Dialog
     data object NewFolder : Dialog
     data class Message(val title: String, val text: String) : Dialog
@@ -736,26 +741,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ================= eject =================
-    /** Opens the eject dialog for [d], checking first (no prompt) whether Shizuku can do it. */
+    /** Opens the eject dialog for [d], checking first (no prompt) whether the app can eject it itself. */
     fun askEject(d: DriveVolume) {
-        val reason = ShizukuEject.notReadyReason(ctx)
-        dialog = Dialog.Eject(d, shizukuReady = reason == null, notReadyReason = reason)
+        dialog = Dialog.Eject(d, ready = DriveEject.isReady(ctx))
     }
 
+    /** True once one-tap Eject (the app's own, without Shizuku) is set up. */
+    fun oneTapEjectSetUp(): Boolean = AdbEject.isSetUp(ctx)
+
     /**
-     * Ejects [d] by itself, the way FoldDesk OS does: stop using the drive, flush writes ("sync"),
-     * then unmount it through Shizuku ("sm unmount") and wait until Android reports it unmounted.
-     * Only then does it say it is safe to unplug. Otherwise the user ejects it in Android's settings.
+     * Ejects [d] by itself: stop using the drive, flush writes ("sync"), then unmount it ("sm
+     * unmount") through the app's own one-tap Eject or Shizuku (see [DriveEject]) and wait until
+     * Android reports it unmounted. Only then does it say it is safe to unplug. Otherwise the user
+     * ejects it in Android's settings.
      */
     fun ejectNow(d: DriveVolume) {
         if (workRunning || progress.value.state == BackupState.RUNNING) { askEject(d); return }
         dialog = null
         releaseDrive(d.uuid)
         viewModelScope.launch {
-            busyText = "Ejecting ${d.label}…"
+            busyText = ejectingText(d.label)
             val reason = withContext(Dispatchers.IO) {
                 ShizukuEject.flush()
-                runCatching { ShizukuEject.unmount(ctx, d.uuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
+                runCatching { DriveEject.unmount(ctx, d.uuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
             }
             busyText = null
             if (reason == ShizukuEject.OK) {
@@ -763,11 +771,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 dialog = Dialog.Message("Safe to unplug", "${d.label} is unmounted. You can unplug it now.")
             } else {
                 log(com.sumanpresi.photobackup.data.ActivityLog.Level.WARN, "Could not eject ${d.label} by itself ($reason)")
-                dialog = Dialog.EjectManually(d, ShizukuEject.tipFor(reason), ShizukuEject.offersShizuku(reason))
+                dialog = Dialog.EjectManually(d, DriveEject.tipFor(reason), DriveEject.offersSetup(reason), ShizukuEject.offersShizuku(reason))
             }
             refreshDrives()
         }
     }
+
+    private fun ejectingText(label: String) =
+        if (AdbEject.isSetUp(ctx)) "Ejecting $label…\nWireless debugging is switched on for a moment and off again."
+        else "Ejecting $label…"
 
     /**
      * Ejects the drive that is about to be formatted, through Shizuku, then lets the format go on.
@@ -783,10 +795,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         releaseDrive(request.volumeUuid)
         viewModelScope.launch {
-            busyText = "Ejecting ${request.driveLabel}…"
+            busyText = ejectingText(request.driveLabel)
             val reason = withContext(Dispatchers.IO) {
                 ShizukuEject.flush()
-                runCatching { ShizukuEject.unmount(ctx, request.volumeUuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
+                runCatching { DriveEject.unmount(ctx, request.volumeUuid) }.getOrElse { "failed:" + it.javaClass.simpleName }
             }
             if (reason == ShizukuEject.OK) {
                 // Android's own volume list can lag a moment behind "sm"; give it up to 5 s, so the
@@ -833,6 +845,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
         Intent(Settings.ACTION_SETTINGS),
     ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    /** Starts the one-tap Eject setup: shows the pairing-code notification. False if notifications are off. */
+    fun startEjectSetup(): Boolean {
+        PairingNotification.resetStatus()
+        return PairingNotification.show(ctx)
+    }
+
+    /** Pairs with the code typed into the setup dialog. */
+    fun pairEject(code: String) = PairingNotification.pairInBackground(ctx, code)
+
+    /** Removes the pairing notification (setup finished or cancelled). */
+    fun endEjectSetup() = PairingNotification.cancel(ctx)
+
+    /** Opens Developer options → Wireless debugging (or as close to it as the phone allows). */
+    fun wirelessDebuggingIntents(): List<Intent> = listOf(
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(":settings:fragment_args_key", "toggle_adb_wireless"),
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+        Intent(Settings.ACTION_DEVICE_INFO_SETTINGS),
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    fun developerOptionsOn(): Boolean = AdbEject.developerOptionsOn(ctx)
 
     /** Opens Shizuku (to start it), or its download page when it isn't installed. */
     fun shizukuIntent(): Intent = ShizukuEject.shizukuIntent(ctx)
