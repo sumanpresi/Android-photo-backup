@@ -3,6 +3,7 @@ package com.sumanpresi.photobackup.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PictureInPicture
@@ -175,8 +176,7 @@ internal fun PhotoTile(p: LocalPhoto, selected: Boolean, saved: Boolean, a: Tile
         Modifier.aspectRatio(1f).background(if (selected && a.selecting) Color(0xFF15233F) else Color.Transparent)
             .combinedClickable(onClick = a.onClick, onLongClick = a.onLongClick),
     ) {
-        AsyncImage(
-            Thumb(p.uri, 256), p.name, contentScale = ContentScale.Crop,
+        AsyncImage(Thumb(p.uri, 256), p.name, error = brokenImagePainter(), contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().padding(pad).clip(RoundedCornerShape(if (selected && a.selecting) 10.dp else 2.dp)),
         )
         if (a.selecting) {
@@ -229,7 +229,7 @@ internal fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, a: Tile
             .combinedClickable(onClick = a.onClick, onLongClick = a.onLongClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.35f)) {
-            AsyncImage(Thumb(p.uri, 400), p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            AsyncImage(Thumb(p.uri, 400), p.name, error = brokenImagePainter(), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (p.isVideo) VideoBadge(Modifier.align(Alignment.Center), 40)
             if (a.selecting) {
                 Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { SelectDot(selected, a.onClick) }
@@ -336,6 +336,11 @@ internal fun SelectionBar(vm: AppViewModel) {
             Text(formatBytes(sel.sumOf { it.size }), color = Palette.TextDim, fontSize = 12.sp, maxLines = 1)
         }
         TextButton(onClick = { vm.selected = emptySet() }) { Text("Clear", color = Palette.TextDim) }
+        TextButton(onClick = { vm.trashSelected() }, enabled = !vm.workRunning) {
+            Icon(Icons.Filled.Delete, null, tint = Color(0xFFF87171)); Spacer(Modifier.width(6.dp))
+            Text("Delete", color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.width(4.dp))
         Button(
             onClick = { vm.confirmBackup() }, enabled = !vm.workRunning,
             shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Palette.Primary),

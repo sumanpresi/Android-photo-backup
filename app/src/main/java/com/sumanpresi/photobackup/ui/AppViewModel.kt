@@ -561,9 +561,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** True while the delete dialogs come from "Delete selected" (photos go to the phone's Trash). */
+    private var plainTrash = false
+
+    /**
+     * Bulk delete from the selection bar: moves the selected photos to the phone's Trash, where
+     * Samsung Gallery keeps them for 30 days. Android shows its own confirmation for each batch.
+     */
+    fun trashSelected() {
+        val batch = selectedPhotos()
+        if (batch.isEmpty()) return
+        plainTrash = true
+        deleteBatches.clear()
+        deleteBatches.addAll(GalleryRepository.deleteBatches(batch))
+        deleteBatchCount = deleteBatches.size
+        deletePermanently = false
+        confirmedCount = 0
+        shownBatchSize = 0
+        log(com.sumanpresi.photobackup.data.ActivityLog.Level.INFO, "Asked to move ${batch.size} selected photos to the phone's Trash")
+        launchNextDeleteBatch()
+    }
+
     /** After the re-check: hands only the photos that passed it to Android's delete dialog. */
     fun deleteVerified(verified: List<Long>, permanently: Boolean) {
         dialog = null
+        plainTrash = false
         val byId = photos.associateBy { it.id }
         deleteBatches.clear()
         deleteBatches.addAll(GalleryRepository.deleteBatches(verified.mapNotNull { byId[it] }))
@@ -679,6 +701,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             deleteBatches.clear()
         }
         val removed = confirmedCount
+        if (plainTrash) {
+            plainTrash = false
+            log(
+                com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
+                if (removed > 0) "Moved $removed selected photos to the phone's Trash" else "Delete selected was cancelled",
+            )
+            if (removed > 0) {
+                selected = emptySet()
+                selectionMode = false
+                rescan()
+                dialog = Dialog.Message("Moved to Trash", "$removed photos were moved to the phone's Trash. You can restore them from Samsung Gallery's Trash for 30 days.")
+            }
+            return
+        }
         log(
             if (ok) com.sumanpresi.photobackup.data.ActivityLog.Level.OK else com.sumanpresi.photobackup.data.ActivityLog.Level.INFO,
             when {
