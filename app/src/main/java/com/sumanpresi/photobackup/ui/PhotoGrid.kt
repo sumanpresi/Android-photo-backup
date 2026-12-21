@@ -3,13 +3,11 @@ package com.sumanpresi.photobackup.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PictureInPicture
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.CloudDone
@@ -34,7 +32,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -255,10 +252,13 @@ internal fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, a: Tile
     }
 }
 
-/** Normal mode header: what is shown, how to use it, Select, Favourites and the view switch. */
+/**
+ * Normal mode header: what is shown on the left, three quiet icon actions on the right
+ * (favourites filter, select, view switch). Help text only appears when the list is empty.
+ */
 @Composable
 internal fun GridHeader(vm: AppViewModel, album: Album?, shown: List<LocalPhoto>, dense: Boolean) {
-    Column(Modifier.padding(top = 10.dp, bottom = 4.dp)) {
+    Column(Modifier.padding(top = 12.dp, bottom = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -270,71 +270,54 @@ internal fun GridHeader(vm: AppViewModel, album: Album?, shown: List<LocalPhoto>
                     color = Palette.TextDim, fontSize = 12.sp, maxLines = 1,
                 )
             }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(if (vm.showFavorites) Pink.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable { vm.showFavorites = !vm.showFavorites },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (vm.showFavorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    if (vm.showFavorites) "Show all photos" else "Show favourites",
+                    tint = if (vm.showFavorites) Pink else Palette.TextDim, modifier = Modifier.size(22.dp),
+                )
+            }
+            IconOnly(Icons.Filled.Checklist, "Select photos") { vm.startSelecting() }
             IconOnly(if (dense) Icons.Filled.ViewAgenda else Icons.Filled.GridView, if (dense) "Show details" else "Show grid") {
                 vm.denseGrid = !vm.denseGrid
             }
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderChip(Icons.Filled.Checklist, "Selection Options", Palette.Accent, false) { vm.startSelecting() }
-            val favN = vm.favorites.size
-            HeaderChip(
-                if (vm.showFavorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                "Favourites" + if (favN > 0) " ($favN)" else "", Pink, vm.showFavorites,
-            ) { vm.showFavorites = !vm.showFavorites }
+        if (shown.isEmpty()) {
+            Text(
+                if (vm.showFavorites) "No favourites here yet. Tap the heart on any photo to add it." else "No photos here.",
+                color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp),
+            )
         }
-        Text(
-            if (vm.showFavorites && shown.isEmpty()) "No favourites here yet. Tap the heart on any photo to add it."
-            else "Tap any photo to view it, or tap Selection Options to choose photos to back up.",
-            color = Palette.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
-        )
     }
 }
 
-/** Selection mode header: count chip, Select All, Clear, Done Selecting, Back Up Selected. */
+/**
+ * Selection mode header: count, Select all, Done. Clear and Back up live in the bar at the
+ * bottom, so they are not repeated here.
+ */
 @Composable
 internal fun SelectionHeader(vm: AppViewModel, shown: List<LocalPhoto>) {
     val n = vm.selected.size
-    Column(
-        Modifier.padding(top = 10.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF15233F)).border(1.dp, Palette.Primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp)).padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${count(n)} selected", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Palette.Primary).padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "Tap photos or tick albums to choose", Modifier.weight(1f), color = Palette.TextDim, fontSize = 12.sp,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(
-            Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val all = shown.isNotEmpty() && shown.all { it.id in vm.selected }
-            HeaderChip(Icons.Filled.SelectAll, if (all) "Unselect All" else "Select All", Palette.Accent, false) {
-                vm.setSelected(shown.map { it.id }, !all)
-            }
-            HeaderChip(Icons.Filled.Check, "Done Selecting", Palette.Text, false) { vm.doneSelecting() }
-            if (n > 0) HeaderChip(Icons.Filled.Refresh, "Clear", Palette.TextDim, false) { vm.selected = emptySet() }
-            if (n > 0) HeaderChip(Icons.Filled.Backup, "Back Up Selected", Palette.Green, true) { vm.confirmBackup() }
-        }
-    }
-}
-
-@Composable
-internal fun HeaderChip(icon: ImageVector, text: String, color: Color, active: Boolean, onClick: () -> Unit) {
+    val all = shown.isNotEmpty() && shown.all { it.id in vm.selected }
     Row(
-        Modifier.clip(RoundedCornerShape(50)).background(if (active) color.copy(alpha = 0.18f) else Palette.Card)
-            .border(1.dp, if (active) color else Palette.Border, RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.padding(top = 12.dp, bottom = 2.dp).fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(text, color = if (active) color else Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (n == 0) "Select photos" else "${count(n)} selected",
+                color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1,
+            )
+            Text("Tap photos, months or albums", color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        TextButton(onClick = { vm.setSelected(shown.map { it.id }, !all) }) {
+            Text(if (all) "Unselect all" else "Select all", color = Palette.Accent, fontWeight = FontWeight.SemiBold)
+        }
+        TextButton(onClick = { vm.doneSelecting() }) { Text("Done", color = Palette.Text, fontWeight = FontWeight.SemiBold) }
     }
 }
 

@@ -2,9 +2,7 @@ package com.sumanpresi.photobackup.ui
 
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.foundation.layout.widthIn
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -104,12 +101,6 @@ internal val navItems = listOf(
     NavItem(Tab.Integrity, "Integrity", Icons.Filled.VerifiedUser),
 )
 
-internal fun AppViewModel.badgeFor(t: Tab): Int? = when (t) {
-    Tab.Gallery -> photos.size.takeIf { it > 0 }
-    Tab.Storage -> drives.size.takeIf { it > 0 }
-    Tab.Integrity -> null
-}
-
 internal fun AppViewModel.select(t: Tab) {
     tab = t
     if (t == Tab.Storage) refreshDrives()
@@ -122,7 +113,7 @@ internal fun BottomNav(vm: AppViewModel) {
             NavigationBarItem(
                 selected = vm.tab == item.tab,
                 onClick = { vm.select(item.tab) },
-                icon = { NavIcon(item.icon, vm.badgeFor(item.tab)) },
+                icon = { Icon(item.icon, null) },
                 label = { Text(item.label, maxLines = 1) },
                 colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
                     selectedIconColor = Color.White, selectedTextColor = Palette.Text,
@@ -149,7 +140,7 @@ internal fun NavRail(vm: AppViewModel) {
             androidx.compose.material3.NavigationRailItem(
                 selected = vm.tab == item.tab,
                 onClick = { vm.select(item.tab) },
-                icon = { NavIcon(item.icon, vm.badgeFor(item.tab)) },
+                icon = { Icon(item.icon, null) },
                 label = { Text(item.label, maxLines = 1) },
                 modifier = Modifier.padding(vertical = 4.dp),
                 colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
@@ -167,50 +158,36 @@ internal fun NavRail(vm: AppViewModel) {
     }
 }
 
-@Composable
-internal fun NavIcon(icon: ImageVector, badge: Int?) {
-    if (badge == null) Icon(icon, null)
-    else androidx.compose.material3.BadgedBox(badge = {
-        androidx.compose.material3.Badge(containerColor = Palette.CardHi, contentColor = Palette.Text) { Text(compact(badge)) }
-    }) { Icon(icon, null) }
-}
-
 /** 6657 -> "6.6k" so badges stay small. */
 internal fun compact(n: Int): String = if (n < 1000) "$n" else "%.1fk".format(n / 1000f).replace(".0k", "k")
 
 internal fun count(n: Int): String = "%,d".format(n)
 
+/**
+ * One calm header row: the screen's name on the left, and on the right only what changes
+ * (the drive, a low-battery warning, refresh). Nothing here repeats what the screen says below.
+ */
 @Composable
 internal fun TopBar(vm: AppViewModel) {
     val wide = LocalWide.current
-    Column(Modifier.fillMaxWidth().background(Palette.Bg).statusBarsPadding()) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().background(Palette.Bg).statusBarsPadding()
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                when (vm.tab) { Tab.Gallery -> "Gallery"; Tab.Storage -> "Drives"; Tab.Integrity -> "Integrity & Logs" },
-                color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 24.sp, maxLines = 1,
-            )
-            Text(
-                "Files & Images Backup • ${deviceName()}",
-                color = Palette.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            when (vm.tab) { Tab.Gallery -> "Gallery"; Tab.Storage -> "Drives"; Tab.Integrity -> "Integrity" },
+            Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 26.sp, maxLines = 1,
+        )
+        LowBatteryPill()
         DriveChip(vm)
-        if (!wide) {
-            Spacer(Modifier.width(4.dp))
-            IconOnly(Icons.Filled.Refresh, "Refresh") { vm.refreshDrives(); vm.rescan() }
-        }
-    }
-    StatusStrip(vm)
+        if (!wide) IconOnly(Icons.Filled.Refresh, "Refresh") { vm.refreshDrives(); vm.rescan() }
     }
 }
 
-/** Always-visible promises and status: Samsung Gallery only, Google Photos untouched, drives, battery. */
+/** Battery only earns a place on screen when it is low enough to cut a backup short. */
 @Composable
-internal fun StatusStrip(vm: AppViewModel) {
+internal fun LowBatteryPill() {
     val ctx = LocalContext.current
     val battery by produceState(-1) {
         val bm = ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
@@ -219,30 +196,15 @@ internal fun StatusStrip(vm: AppViewModel) {
             kotlinx.coroutines.delay(60_000)
         }
     }
+    if (battery !in 0..20) return
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(50)).background(Palette.Red.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StripPill(Icons.Filled.Shield, "Samsung Gallery Only • Google Photos Untouched", Palette.Green, Palette.GreenBg)
-        val n = vm.drives.size
-        StripPill(Icons.Filled.Usb, if (n == 1) "1 USB Drive" else "$n USB Drives", if (n > 0) Palette.Accent else Palette.TextDim, Palette.Card)
-        if (battery in 0..100) {
-            StripPill(Icons.Filled.BatteryStd, "$battery%", if (battery <= 15) Palette.Red else Palette.Text, Palette.Card)
-        }
-    }
-}
-
-@Composable
-internal fun StripPill(icon: ImageVector, text: String, color: Color, bg: Color) {
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(bg).border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Icon(Icons.Filled.BatteryStd, "Battery low", tint = Palette.Red, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("$battery%", color = Palette.Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
