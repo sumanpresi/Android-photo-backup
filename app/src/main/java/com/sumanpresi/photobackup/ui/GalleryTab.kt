@@ -25,7 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Usb
@@ -36,6 +37,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.CheckboxDefaults
@@ -86,8 +88,8 @@ internal fun GalleryTab(vm: AppViewModel, wide: Boolean, onAllowAll: () -> Unit)
 }
 
 /**
- * The first thing on screen: how many photos there are, how many are already on a drive, and
- * one clear next step.
+ * The first thing on screen answers one question, "is everything safe?", in one sentence, then
+ * offers one obvious next step. Numbers that are not known yet (no drive) are simply not shown.
  */
 @Composable
 internal fun StatusCard(vm: AppViewModel, onAllowAll: () -> Unit) {
@@ -96,77 +98,89 @@ internal fun StatusCard(vm: AppViewModel, onAllowAll: () -> Unit) {
     val newCount = if (hasIndex) vm.photos.count { it.key !in vm.backedUpKeys } else total
     val onDrive = total - newCount
     val driveIn = vm.drives.isNotEmpty()
-    val shape = RoundedCornerShape(22.dp)
+    val allSafe = hasIndex && newCount == 0
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape)
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF16233F), Color(0xFF121826))))
-            .border(1.dp, Palette.Primary.copy(alpha = 0.35f), shape).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp).clip(shape).background(Palette.Card)
+            .border(1.dp, Palette.Border, shape).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (vm.scanning && total == 0) {
-            Text("Looking for photos…", color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Looking for photos…", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             LinearProgressIndicator(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)))
             return@Column
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigStat(count(total), "on phone", Palette.Text, Modifier.weight(1f))
-            BigStat(if (hasIndex) count(onDrive) else "–", "on drive", Palette.Green, Modifier.weight(1f))
-            BigStat(if (hasIndex) count(newCount) else "–", "not backed up", if (newCount > 0) Palette.Amber else Palette.Green, Modifier.weight(1f))
+        // Headline: one sentence, one number that matters.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (icon, tint) = when {
+                allSafe -> Icons.Filled.CheckCircle to Palette.Green
+                driveIn -> Icons.Filled.Backup to Palette.Accent
+                else -> Icons.Filled.Usb to Palette.TextDim
+            }
+            Box(Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        vm.workRunning -> "Backing up…"
+                        allSafe -> "All photos backed up"
+                        hasIndex -> "${count(newCount)} not backed up"
+                        driveIn -> "${count(total)} photos ready"
+                        else -> "${count(total)} photos on phone"
+                    },
+                    color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    when {
+                        vm.workRunning -> "You can keep using your phone"
+                        hasIndex -> "${count(onDrive)} of ${count(total)} on ${vm.drives.firstOrNull()?.label ?: "drive"}"
+                        driveIn -> "Not backed up to this drive yet"
+                        else -> "Plug in a USB drive or SSD to back up"
+                    },
+                    color = Palette.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (hasIndex && total > 0) {
             LinearProgressIndicator(
                 progress = { onDrive.toFloat() / total },
-                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                color = Palette.Green, trackColor = Palette.CardHi,
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                color = if (allSafe) Palette.Green else Palette.Primary, trackColor = Palette.CardHi, drawStopIndicator = {},
             )
         }
-        when {
-            vm.workRunning -> Text("A backup is running. You can keep using your phone.", color = Palette.Accent, fontSize = 14.sp)
-            !driveIn -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Usb, null, tint = Palette.Accent, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Plug in a USB drive or SSD to back up. Until then you can pick photos below.", color = Palette.TextDim, fontSize = 14.sp)
+        // One primary action when there is something to do; "Choose" for picking by hand.
+        if (driveIn && !allSafe && !vm.workRunning) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = { vm.backUpNew() },
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.Primary),
+                ) {
+                    Text(
+                        if (hasIndex) "Back up ${count(newCount)}" else "Back up all",
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { vm.startBackupFlow() },
+                    modifier = Modifier.height(50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Palette.Border),
+                ) { Text("Choose", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
             }
-            hasIndex && newCount == 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Check, null, tint = Palette.Green, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Everything is backed up on the connected drive.", color = Palette.Green, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            }
-            else -> Button(
-                onClick = { vm.backUpNew() },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.Primary),
-            ) {
-                Icon(Icons.Filled.Backup, null)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (hasIndex) "Back up ${count(newCount)} new photos" else "Back up all ${count(total)} photos",
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Or tap photos, days or albums below to choose.",
-                Modifier.weight(1f), color = Palette.TextDim, fontSize = 13.sp,
-            )
-            TextButton(onClick = { vm.startBackupFlow() }) { Text("Options", color = Palette.Accent) }
         }
         if (vm.partialAccess) PartialAccessBanner(onAllowAll)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.VerifiedUser, null, tint = Palette.Green.copy(alpha = 0.8f), modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Samsung Gallery only • Google Photos never touched", color = Palette.TextDim, fontSize = 12.sp)
+            Text(
+                "Samsung Gallery only. Google Photos is never touched.",
+                color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
-    }
-}
-
-@Composable
-internal fun BigStat(value: String, label: String, color: Color, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x33000000)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1)
-        Text(label, color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -202,12 +216,12 @@ internal fun AlbumStrip(vm: AppViewModel) {
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(if (vm.albumsFirst) Palette.Primary else Palette.Card)
                     .border(1.dp, Palette.Border, RoundedCornerShape(50)).clickable { vm.albumsFirst = !vm.albumsFirst }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Layers, null, tint = if (vm.albumsFirst) Color.White else Palette.Accent, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.ViewList, null, tint = if (vm.albumsFirst) Color.White else Palette.Accent, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Pick albums", color = if (vm.albumsFirst) Color.White else Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Albums", color = if (vm.albumsFirst) Color.White else Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         items(vm.albums, key = { "chip:" + it.relativePath }) { a ->
