@@ -135,7 +135,7 @@ internal fun StatusCard(vm: AppViewModel, onAllowAll: () -> Unit) {
                 Text(
                     when {
                         vm.workRunning -> "You can keep using your phone"
-                        hasIndex -> "${count(onDrive)} of ${count(total)} on ${vm.drives.firstOrNull()?.label ?: "drive"}"
+                        hasIndex -> "${count(onDrive)} of ${count(total)} on " + (vm.drives.singleOrNull()?.label ?: "your drives")
                         driveIn -> "Not backed up to this drive yet"
                         else -> "Plug in a USB drive or SSD to back up"
                     },
@@ -150,10 +150,12 @@ internal fun StatusCard(vm: AppViewModel, onAllowAll: () -> Unit) {
                 color = if (allSafe) Palette.Green else Palette.Primary, trackColor = Palette.CardHi, drawStopIndicator = {},
             )
         }
-        // One primary action when there is something to do; "Choose" for picking by hand.
-        if (driveIn && !allSafe && !vm.workRunning) {
+        // One primary action when there is something to do, and "Choose photos" to pick by hand.
+        // Choose stays available with no drive plugged in, as it was before the redesign.
+        if (!vm.workRunning && total > 0) {
+            val backUp = driveIn && !allSafe
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                if (backUp) Button(
                     onClick = { vm.backUpNew() },
                     modifier = Modifier.weight(1f).height(50.dp),
                     shape = RoundedCornerShape(16.dp),
@@ -166,10 +168,10 @@ internal fun StatusCard(vm: AppViewModel, onAllowAll: () -> Unit) {
                 }
                 OutlinedButton(
                     onClick = { vm.startBackupFlow() },
-                    modifier = Modifier.height(50.dp),
+                    modifier = (if (backUp) Modifier else Modifier.weight(1f)).height(50.dp),
                     shape = RoundedCornerShape(16.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Palette.Border),
-                ) { Text("Choose", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+                ) { Text(if (backUp) "Choose" else "Choose photos", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1) }
             }
         }
         if (vm.partialAccess) PartialAccessBanner(onAllowAll)

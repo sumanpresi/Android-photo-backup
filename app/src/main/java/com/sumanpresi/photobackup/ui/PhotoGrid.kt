@@ -262,7 +262,7 @@ internal fun GridHeader(vm: AppViewModel, album: Album?, shown: List<LocalPhoto>
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (vm.showFavorites) "Favourites" else album?.relativePath?.substringAfterLast('/') ?: "All photos",
+                    (if (vm.showFavorites) "Favourites • " else "") + (album?.relativePath?.substringAfterLast('/') ?: "All photos"),
                     color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
