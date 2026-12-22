@@ -258,12 +258,12 @@ internal fun PhotoCard(p: LocalPhoto, selected: Boolean, saved: Boolean, a: Tile
  */
 @Composable
 internal fun GridHeader(vm: AppViewModel, album: Album?, shown: List<LocalPhoto>, dense: Boolean) {
-    Column(Modifier.padding(top = 12.dp, bottom = 2.dp)) {
+    Column(Modifier.padding(top = 4.dp, bottom = 0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     (if (vm.showFavorites) "Favourites • " else "") + (album?.relativePath?.substringAfterLast('/') ?: "All photos"),
-                    color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${count(shown.size)} photos • ${formatBytes(shown.sumOf { it.size })}",
