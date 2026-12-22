@@ -172,12 +172,12 @@ internal fun TopBar(vm: AppViewModel) {
     val wide = LocalWide.current
     Row(
         Modifier.fillMaxWidth().background(Palette.Bg).statusBarsPadding()
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             when (vm.tab) { Tab.Gallery -> "Gallery"; Tab.Storage -> "Drives"; Tab.Integrity -> "Integrity" },
-            Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 26.sp, maxLines = 1,
+            Modifier.weight(1f), color = Palette.Text, fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1,
         )
         LowBatteryPill()
         DriveChip(vm)
@@ -216,7 +216,7 @@ internal fun DriveChip(vm: AppViewModel) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(if (on) Palette.GreenBg else Palette.Card)
             .border(1.dp, if (on) Palette.Green.copy(alpha = 0.4f) else Palette.Border, RoundedCornerShape(50))
-            .clickable { vm.select(Tab.Storage) }.padding(horizontal = 12.dp, vertical = 7.dp),
+            .clickable { vm.select(Tab.Storage) }.padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Usb, null, tint = if (on) Palette.Green else Palette.TextDim, modifier = Modifier.size(16.dp))

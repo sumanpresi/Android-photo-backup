@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // Every GitHub build gets a higher number, so a new APK always installs as an update.
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "1.2.3"
+        versionName = "1.2.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones only: leaves out the x86 copies of native code (one-tap Eject's TLS library), saving about 6 MB.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
